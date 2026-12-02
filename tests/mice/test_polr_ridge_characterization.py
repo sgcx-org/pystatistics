@@ -1,7 +1,7 @@
 """Characterization of the CPU ``polr`` slope-ridge behaviour.
 
 A secondary claim attached to the issue #8 GPU collapse was that the *CPU* slope
-ridge (``methods/polr._slope_ridge``) over-shrinks the dominant slope on
+ridge (``methods/polr._penalised_fit``, per-coefficient) over-shrinks the dominant slope on
 strongly-imbalanced / quasi-separated ordinals, producing over-dispersed
 imputations relative to R ``mice``. That claim was investigated end-to-end
 against an R ``mice`` oracle on two real surveys (GSS, CSES) and does **not**
@@ -48,7 +48,7 @@ from pystatistics.ordinal import polr
 from pystatistics.ordinal._likelihood import _cumulative_probs_vectorized
 from pystatistics.regression.families import LogitLink
 from pystatistics.mice.methods._draw import mvn_draw
-from pystatistics.mice.methods.polr import PolrMethod, _slope_ridge
+from pystatistics.mice.methods.polr import PolrMethod, _penalised_fit
 
 # Large but finite ceiling for the separated slope (the legitimate fit is ~50;
 # an unregularised divergence would be orders of magnitude larger).
@@ -84,7 +84,7 @@ def _separated_ordinal(seed: int, n: int = 4000, K: int = 4):
 
 def _fit(y, X):
     """polr fit with the exact MICE slope ridge."""
-    return polr(y, X, l2=_slope_ridge(X.astype(np.float64)))
+    return _penalised_fit(y, X.astype(np.float64))
 
 
 def _predicted_marginal(fit, X, K):
