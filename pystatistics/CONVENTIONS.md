@@ -385,9 +385,18 @@ fit that explicitly ran in float32 cannot be held to float64 convergence.
   `.to_dataframe()`), the scalar fit statistics as `summary.fit`, and the
   report itself as `str(summary)` (also its `repr`, so the REPL shows the
   report). The report is rendered from the tables, never computed separately.
-  Migration is per module: `mvnmle` returns a `Summary`; the other modules
-  still return the report as a `str` until they are moved over. Callers that
-  need text use `str(fit.summary())`, which works for both.
+  Every module's `summary()` returns a `Summary` (migrated module by module,
+  completed for 8.0.0); callers that need text use `str(fit.summary())`. Each
+  module keeps its builders in `<module>/_summary.py`, whose docstring lists the
+  tables and their columns; `summary()` itself is a thin wrapper. Naming:
+  table keys are short snake_case nouns (`"coefficients"`, `"forecast"`,
+  `"tests"`); coefficient-like tables use columns `estimate`, `SE`, the
+  statistic named as on the Solution (`t_value` / `z_value` / `statistic`),
+  `p_value`, and interval bounds `lower`, `upper`; other columns are snake_case
+  and match the Solution's attribute names where one exists; rows are the labels
+  the report prints. Missing cells are NaN. `summary.fit` holds only plain
+  Python scalars (`int`, `float`, `bool`, `str`, `None`). A report whose numbers
+  are all scalars (e.g. an MCAR or Levene test) has no tables.
 
 ---
 

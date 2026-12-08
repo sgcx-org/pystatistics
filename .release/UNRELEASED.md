@@ -71,3 +71,19 @@
   analytic observed information. Estimates and standard errors of means,
   covariances and correlations agree within 2e-5 on `apple`, `missvals` and a
   simulated MAR set with column scales from 0.1 to 1000.
+- **Every `summary()` returns a `Summary` object, not a string (breaking).**
+  The change made to mvnmle above now covers the whole library: linear and
+  generalized linear models, deviance tables, ANOVA and post-hoc tests,
+  hypothesis tests, descriptive statistics, bootstrap and permutation tests,
+  mixed models, GAMs, multinomial and ordinal regression, PCA and factor
+  analysis, survival models, MICE and pooling, the MCAR test, and the time-series
+  fits and forecasts. Printing a summary, or its `repr`, shows the same report as
+  before, character for character; code that used the return value as a string
+  (`in`, `split`, concatenation, `==`) must use `str(fit.summary())`. The numbers
+  behind each report are now available without parsing it, e.g.
+  `fit(X, y).summary()["coefficients"]` (columns `estimate`, `SE`, `t_value`,
+  `p_value`), `summary["forecast"]` for ARIMA/ETS forecasts, and `summary.fit`
+  for scalars such as `r_squared`, `aic` or `p_value`; each module's
+  `_summary.py` docstring lists its tables. Some tables hold more than the report
+  prints (every Kaplan-Meier time point, unblanked factor loadings, multinomial
+  p-values).
