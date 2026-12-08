@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from numpy.typing import NDArray
 
 from pystatistics.core.result import Result, SolutionReprMixin
+from pystatistics.core.summary import Summary
 
 
 @dataclass(frozen=True)
@@ -126,28 +127,13 @@ class ACFSolution(SolutionReprMixin):
     def warnings(self) -> tuple[str, ...]:
         return self._result.warnings
 
-    def summary(self) -> str:
-        """
-        Return a human-readable summary of the ACF/PACF result.
+    def summary(self) -> Summary:
+        """Summary of the ACF/PACF result; ``str()`` of it is the printed table.
 
-        Returns
-        -------
-        str
-            Multi-line summary string.
+        See :mod:`pystatistics.timeseries._summary` for the tables.
         """
-        label = "Autocorrelation" if self.kind == "correlation" else "Partial Autocorrelation"
-        lines = [
-            f"{label} Function",
-            f"  Observations: {self.n_obs}",
-            f"  Max lag:      {int(self.lags[-1])}",
-            f"  Conf. level:  {self.conf_level}",
-            "",
-            "  Lag    ACF",
-            "  ---    -------",
-        ]
-        for lag_val, acf_val in zip(self.lags, self.acf):
-            lines.append(f"  {int(lag_val):>3}    {acf_val:>8.4f}")
-        return "\n".join(lines)
+        from pystatistics.timeseries._summary import acf_summary
+        return acf_summary(self)
 
 
 
@@ -261,39 +247,11 @@ class StationaritySolution(SolutionReprMixin):
     def warnings(self) -> tuple[str, ...]:
         return self._result.warnings
 
-    def summary(self) -> str:
-        """
-        Return a human-readable summary of the stationarity test result.
+    def summary(self) -> Summary:
+        """Summary of the stationarity test; ``str()`` of it is the R-style report.
 
-        Returns
-        -------
-        str
-            Multi-line summary string matching R-style output.
+        See :mod:`pystatistics.timeseries._summary` for the tables.
         """
-        lines = [
-            self.method,
-            "",
-            f"  Test statistic:  {self.statistic:.4f}",
-        ]
-        # For KPSS, indicate truncation if p-value is at boundary
-        if "KPSS" in self.method:
-            if self.p_value <= 0.01:
-                lines.append(f"  p-value:         < 0.01")
-            elif self.p_value >= 0.10:
-                lines.append(f"  p-value:         > 0.10")
-            else:
-                lines.append(f"  p-value:         {self.p_value:.4f}")
-        else:
-            lines.append(f"  p-value:         {self.p_value:.4f}")
-        lines.extend([
-            f"  Alternative:     {self.alternative}",
-            f"  Lags used:       {self.n_lags}",
-            f"  Observations:    {self.n_obs}",
-        ])
-        if self.critical_values is not None:
-            lines.append("")
-            lines.append("  Critical values:")
-            for level, value in sorted(self.critical_values.items()):
-                lines.append(f"    {level:>5s}  {value:.4f}")
-        return "\n".join(lines)
+        from pystatistics.timeseries._summary import stationarity_summary
+        return stationarity_summary(self)
 

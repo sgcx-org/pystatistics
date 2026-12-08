@@ -164,7 +164,7 @@ class TestFisherEdgeCases:
         """summary() produces readable output."""
         table = np.array([[3, 1], [1, 3]])
         result = fisher_test(table)
-        s = result.summary()
+        s = str(result.summary())
         assert "Fisher" in s
         assert "p-value" in s
 

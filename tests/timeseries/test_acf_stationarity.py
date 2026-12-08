@@ -161,7 +161,7 @@ class TestACF:
     def test_summary_runs(self, white_noise):
         """summary() should return a non-empty string."""
         result = acf(white_noise, max_lag=5)
-        s = result.summary()
+        s = str(result.summary())
         assert isinstance(s, str)
         assert "Autocorrelation" in s
 
@@ -240,7 +240,7 @@ class TestPACF:
     def test_summary_runs(self, white_noise):
         """summary() should return a non-empty string."""
         result = pacf(white_noise, max_lag=5)
-        s = result.summary()
+        s = str(result.summary())
         assert isinstance(s, str)
         assert "Partial Autocorrelation" in s
 
@@ -435,7 +435,7 @@ class TestADFTest:
     def test_summary_runs(self, white_noise):
         """summary() should produce a non-empty string."""
         result = adf_test(white_noise)
-        s = result.summary()
+        s = str(result.summary())
         assert isinstance(s, str)
         assert "Dickey-Fuller" in s
 
@@ -529,7 +529,7 @@ class TestKPSSTest:
     def test_summary_runs(self, white_noise):
         """summary() should produce a non-empty string."""
         result = kpss_test(white_noise)
-        s = result.summary()
+        s = str(result.summary())
         assert isinstance(s, str)
         assert "KPSS" in s
 
@@ -537,7 +537,7 @@ class TestKPSSTest:
         """Summary should show '> 0.10' for large p-values."""
         result = kpss_test(white_noise)
         if result.p_value >= 0.10:
-            assert "> 0.10" in result.summary()
+            assert "> 0.10" in str(result.summary())
 
     def test_nan_input_raises(self):
         """NaN in input should raise."""

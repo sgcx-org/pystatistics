@@ -379,6 +379,24 @@ fit that explicitly ran in float32 cannot be held to float64 convergence.
 
 - **Display.** Every Solution implements `.summary()` (R-style printed report),
   `__repr__()`, and `_repr_html_()` (Jupyter).
+- **Summary objects.** `.summary()` returns a `core.summary.Summary`, the
+  analogue of R's `summary.lm` object: the numbers behind the report as named
+  `SummaryTable`s (`summary["means"]`, with `.rows`, `.columns`, `.values`,
+  `.to_dataframe()`), the scalar fit statistics as `summary.fit`, and the
+  report itself as `str(summary)` (also its `repr`, so the REPL shows the
+  report). The report is rendered from the tables, never computed separately.
+  Every module's `summary()` returns a `Summary` (migrated module by module,
+  completed for 8.0.0); callers that need text use `str(fit.summary())`. Each
+  module keeps its builders in `<module>/_summary.py`, whose docstring lists the
+  tables and their columns; `summary()` itself is a thin wrapper. Naming:
+  table keys are short snake_case nouns (`"coefficients"`, `"forecast"`,
+  `"tests"`); coefficient-like tables use columns `estimate`, `SE`, the
+  statistic named as on the Solution (`t_value` / `z_value` / `statistic`),
+  `p_value`, and interval bounds `lower`, `upper`; other columns are snake_case
+  and match the Solution's attribute names where one exists; rows are the labels
+  the report prints. Missing cells are NaN. `summary.fit` holds only plain
+  Python scalars (`int`, `float`, `bool`, `str`, `None`). A report whose numbers
+  are all scalars (e.g. an MCAR or Levene test) has no tables.
 
 ---
 

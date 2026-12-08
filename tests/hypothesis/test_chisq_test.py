@@ -158,7 +158,7 @@ class TestChisqSummary:
         """Summary format for independence test."""
         table = np.array([[10, 20, 30], [10, 20, 10]])
         result = chisq_test(table)
-        s = result.summary()
+        s = str(result.summary())
         assert "Pearson's Chi-squared test" in s
         assert "X-squared" in s
         assert "p-value" in s
@@ -166,7 +166,7 @@ class TestChisqSummary:
     def test_gof_summary(self):
         """Summary format for GOF test."""
         result = chisq_test([25, 25, 25, 25])
-        s = result.summary()
+        s = str(result.summary())
         assert "given probabilities" in s
 
 

@@ -16,6 +16,7 @@ from numpy.typing import ArrayLike, NDArray
 from scipy import stats as sp_stats
 
 from pystatistics.core.exceptions import ValidationError
+from pystatistics.core.summary import Summary
 from pystatistics.timeseries._forecast_common import _normalize_conf_levels
 from pystatistics.timeseries._arima_factored import (
     _multiply_ma_polynomials,
@@ -58,39 +59,13 @@ class ARIMAForecast:
     n_ahead: int
     order: tuple[int, int, int]
 
-    def summary(self) -> str:
-        """Return a human-readable forecast summary.
+    def summary(self) -> Summary:
+        """Forecast table (``summary["forecast"]``) and its printed form.
 
-        Returns
-        -------
-        str
-            Multi-line table of point forecasts and intervals.
+        See :mod:`pystatistics.timeseries._summary` for the tables.
         """
-        levels = sorted(self.lower.keys())
-        header_parts = ["  h", "    Forecast", "        SE"]
-        for lv in levels:
-            pct = round(lv * 100)
-            header_parts.append(f"  Lo {pct}")
-            header_parts.append(f"  Hi {pct}")
-        header = "".join(header_parts)
-
-        lines = [
-            f"Forecasts from ARIMA{self.order}",
-            "",
-            header,
-            "  " + "-" * (len(header) - 2),
-        ]
-        for i in range(self.n_ahead):
-            parts = [
-                f"  {i + 1:>3}",
-                f"  {self.mean[i]:>10.4f}",
-                f"  {self.se[i]:>10.4f}",
-            ]
-            for lv in levels:
-                parts.append(f"  {self.lower[lv][i]:>8.4f}")
-                parts.append(f"  {self.upper[lv][i]:>8.4f}")
-            lines.append("".join(parts))
-        return "\n".join(lines)
+        from pystatistics.timeseries._summary import arima_forecast_summary
+        return arima_forecast_summary(self)
 
 
 # ---------------------------------------------------------------------------

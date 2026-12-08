@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from numpy.typing import NDArray
 
 from pystatistics.core.result import Result, SolutionReprMixin
+from pystatistics.core.summary import Summary
 from pystatistics.timeseries._ets_models import ETSSpec
 
 
@@ -226,50 +227,13 @@ class ETSSolution(SolutionReprMixin):
     def warnings(self) -> tuple[str, ...]:
         return self._result.warnings
 
-    def summary(self) -> str:
-        """
-        Return a human-readable summary matching R's ``forecast::ets()`` style.
+    def summary(self) -> Summary:
+        """Summary matching R's ``forecast::ets()`` print style.
 
-        Returns
-        -------
-        str
-            Multi-line summary.
+        See :mod:`pystatistics.timeseries._summary` for the tables.
         """
-        lines = [
-            self.spec.name,
-            "",
-            "  Smoothing parameters:",
-            f"    alpha = {self.alpha:.4f}",
-        ]
-        if self.beta is not None:
-            lines.append(f"    beta  = {self.beta:.4f}")
-        if self.gamma is not None:
-            lines.append(f"    gamma = {self.gamma:.4f}")
-        if self.phi is not None:
-            lines.append(f"    phi   = {self.phi:.4f}")
-        lines.append("")
-        lines.append("  Initial states:")
-        lines.append(f"    l = {self.init_level:.4f}")
-        if self.init_trend is not None:
-            lines.append(f"    b = {self.init_trend:.4f}")
-        if self.init_season is not None:
-            s_str = ", ".join(f"{v:.4f}" for v in self.init_season)
-            lines.append(f"    s = [{s_str}]")
-        lines.extend([
-            "",
-            f"  sigma^2: {self.mse:.4f}",
-            "",
-            f"  Log-likelihood: {self.log_likelihood:.2f}",
-            f"  AIC:  {self.aic:.2f}",
-            f"  AICc: {self.aicc:.2f}",
-            f"  BIC:  {self.bic:.2f}",
-            "",
-            f"  MSE: {self.mse:.4f}",
-            f"  MAE: {self.mae:.4f}",
-            f"  n = {self.n_obs}, k = {self.n_params}",
-            f"  Converged: {self.converged}",
-        ])
-        return "\n".join(lines)
+        from pystatistics.timeseries._summary import ets_summary
+        return ets_summary(self)
 
 
 

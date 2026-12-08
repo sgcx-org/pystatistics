@@ -251,7 +251,7 @@ class TestArimaBatchContractCPU:
         with pytest.warns(UserWarning):
             r = arima_batch(Y, order=(1, 0, 1), method="whittle",
                             backend="cpu")
-        s = r.summary()
+        s = str(r.summary())
         assert "Failed: 1/3" in s
         # nan-aware aggregates — no NaN leaks into the statistics
         assert "=nan" not in s.lower()

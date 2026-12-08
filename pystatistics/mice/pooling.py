@@ -33,6 +33,7 @@ from scipy import stats
 
 from pystatistics.core.exceptions import ValidationError
 from pystatistics.core.result import SolutionReprMixin
+from pystatistics.core.summary import Summary
 
 
 @dataclass(frozen=True)
@@ -68,36 +69,15 @@ class PooledSolution(SolutionReprMixin):
         hi = np.atleast_1d(self.ci_upper)
         return np.column_stack([lo, hi])
 
-    def summary(self) -> str:
+    def summary(self) -> Summary:
         """R-style summary of the pooled inference (mirrors ``mice::summary.mipo``).
 
         One row per pooled quantity: estimate, standard error, Barnard-Rubin
         df, the confidence interval at level ``conf_level``, and the fraction of
-        missing information.
+        missing information. See ``pystatistics.mice._summary``.
         """
-        est = np.atleast_1d(self.estimate)
-        se = np.atleast_1d(self.standard_errors)
-        df = np.atleast_1d(self.df)
-        lo = np.atleast_1d(self.ci_lower)
-        hi = np.atleast_1d(self.ci_upper)
-        fmi = np.atleast_1d(self.fmi)
-        conf = round(self.conf_level * 100)
-
-        lines = [
-            "Pooled estimates (Rubin's rules)",
-            "=" * 64,
-            f"Imputations: {self.n_imputations}",
-            "",
-            f"{'':>4}{'estimate':>12}{'se':>12}{'df':>9}"
-            f"{f'{conf}% CI':>24}{'fmi':>8}",
-        ]
-        for i in range(len(est)):
-            ci = f"[{lo[i]:.4g}, {hi[i]:.4g}]"
-            lines.append(
-                f"{i:>4}{est[i]:>12.4g}{se[i]:>12.4g}{df[i]:>9.1f}"
-                f"{ci:>24}{fmi[i]:>8.3f}"
-            )
-        return "\n".join(lines)
+        from pystatistics.mice._summary import pooled_summary
+        return pooled_summary(self)
 
 
 def pool(

@@ -190,7 +190,7 @@ class TestPropTestEdgeCases:
     def test_summary(self):
         """summary() produces readable output."""
         result = prop_test(30, 100, null_value=0.5)
-        s = result.summary()
+        s = str(result.summary())
         assert "proportions" in s
         assert "p-value" in s
 

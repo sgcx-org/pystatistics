@@ -8,6 +8,7 @@ user-friendly properties for the logistic regression on person-period data.
 from __future__ import annotations
 
 from pystatistics.core.result import Result, SolutionReprMixin
+from pystatistics.core.summary import Summary
 from pystatistics.survival._common import DiscreteTimeParams
 
 
@@ -143,42 +144,10 @@ class DiscreteTimeSolution(SolutionReprMixin):
     def warnings(self) -> tuple[str, ...]:
         return self._result.warnings
 
-    def summary(self) -> str:
-        """Summary of discrete-time survival model."""
-        lines = []
-        lines.append("Call: discrete_time()")
-        lines.append("")
-        lines.append(
-            f"  n={self.n_observations}, events={self.n_events}, "
-            f"intervals={self.n_intervals}, "
-            f"person-period rows={self.person_period_n}"
-        )
-        lines.append("")
-
-        p = len(self.coefficients)
-        names = self._names or tuple(f"x{i}" for i in range(p))
-        max_name_len = max(len(n) for n in names)
-        col_w = max(max_name_len, 10)
-
-        lines.append(
-            f"  {'':{col_w}s}  {'coef':>10s}  {'exp(coef)':>10s}  "
-            f"{'se(coef)':>10s}  {'z':>10s}  {'Pr(>|z|)':>12s}"
-        )
-        for i, name in enumerate(names):
-            lines.append(
-                f"  {name:>{col_w}s}  {self.coefficients[i]:10.6f}  "
-                f"{self.hazard_ratios[i]:10.6f}  "
-                f"{self.standard_errors[i]:10.6f}  "
-                f"{self.z_values[i]:10.4f}  "
-                f"{self.p_values[i]:12.4g}"
-            )
-
-        lines.append("")
-        lines.append(f"  Deviance: {self.glm_deviance:.4f}")
-        lines.append(f"  AIC: {self.glm_aic:.4f}")
-        lines.append(f"  Converged: {self.converged} ({self.n_iter} iterations)")
-
-        return "\n".join(lines)
+    def summary(self) -> Summary:
+        """Summary of discrete-time survival model. (see ``pystatistics.survival._summary``)."""
+        from pystatistics.survival._summary import discrete_summary
+        return discrete_summary(self)
 
     def __repr__(self) -> str:
         return (

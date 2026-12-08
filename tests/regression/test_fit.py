@@ -107,7 +107,7 @@ class TestFitProperties:
     def test_summary_runs(self, simple_regression_data):
         X, y, _ = simple_regression_data
         result = fit(X, y)
-        s = result.summary()
+        s = str(result.summary())
         assert "R-squared" in s
         assert "Pr(>|t|)" in s
         assert "Backend" in s

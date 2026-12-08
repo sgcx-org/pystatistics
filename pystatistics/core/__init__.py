@@ -4,6 +4,7 @@ Core infrastructure for PyStatistics.
 
 from pystatistics.core.datasource import DataSource
 from pystatistics.core.result import Result
+from pystatistics.core.summary import Summary, SummaryTable
 from pystatistics.core.capabilities import (
     CAPABILITY_MATERIALIZED,
     CAPABILITY_STREAMING,
@@ -19,11 +20,14 @@ from pystatistics.core.exceptions import (
     SingularMatrixError,
     NotPositiveDefiniteError,
     ConvergenceError,
+    ConvergenceWarning,
 )
 
 __all__ = [
     "DataSource",
     "Result",
+    "Summary",
+    "SummaryTable",
     # Capabilities
     "CAPABILITY_MATERIALIZED",
     "CAPABILITY_STREAMING",
@@ -38,4 +42,5 @@ __all__ = [
     "SingularMatrixError",
     "NotPositiveDefiniteError",
     "ConvergenceError",
+    "ConvergenceWarning",
 ]

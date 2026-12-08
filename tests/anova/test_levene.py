@@ -98,7 +98,7 @@ class TestLeveneOutput:
         y = np.concatenate([rng.normal(0, 1, 20), rng.normal(0, 1, 20)])
         group = np.array(['A'] * 20 + ['B'] * 20)
         result = levene_test(y, group)
-        text = result.summary()
+        text = str(result.summary())
         assert 'Brown-Forsythe' in text  # default center='median'
 
     def test_summary_levene_variant(self):
@@ -106,7 +106,7 @@ class TestLeveneOutput:
         y = np.concatenate([rng.normal(0, 1, 20), rng.normal(0, 1, 20)])
         group = np.array(['A'] * 20 + ['B'] * 20)
         result = levene_test(y, group, location='mean')
-        text = result.summary()
+        text = str(result.summary())
         assert 'Levene' in text
 
     def test_repr(self):

@@ -15,6 +15,7 @@ from numpy.typing import NDArray
 from scipy import stats
 
 from pystatistics.core.result import Result, SolutionReprMixin
+from pystatistics.core.summary import Summary
 from pystatistics.core.exceptions import ValidationError
 from pystatistics.core.validation import check_array, check_2d, check_finite
 from pystatistics.multinomial._common import MultinomialParams
@@ -297,55 +298,19 @@ class MultinomialSolution(SolutionReprMixin):
 
     # -- Display --
 
-    def summary(self) -> str:
+    def summary(self) -> Summary:
         """Generate R-style summary of the fitted model.
 
-        Returns a formatted string matching the style of R's
-        summary.multinom() output, showing coefficients, standard
-        errors, and z-values for each non-reference class.
+        The report matches the style of R's summary.multinom() output,
+        showing coefficients, standard errors, and z-values for each
+        non-reference class.
 
         Returns:
-            Formatted summary string.
+            A :class:`~pystatistics.core.summary.Summary`; see
+            :mod:`pystatistics.multinomial._summary` for its tables.
         """
-        params = self._result.params
-        lines: list[str] = []
-
-        lines.append("Multinomial Logistic Regression")
-        lines.append("")
-
-        ref_name = params.class_names[-1]
-        lines.append("Coefficients:")
-
-        se_matrix = self.standard_errors
-        z_matrix = self.z_values
-
-        for j in range(params.n_classes - 1):
-            cls_name = params.class_names[j]
-            lines.append(
-                f'  class "{cls_name}" (vs reference "{ref_name}"):'
-            )
-
-            # Header
-            lines.append(
-                f"  {'':>15s} {'Value':>12s} {'Std. Error':>12s} "
-                f"{'z value':>12s}"
-            )
-
-            for k, feat_name in enumerate(params.feature_names):
-                coef_val = params.coefficient_matrix[j, k]
-                se_val = se_matrix[j, k]
-                z_val = z_matrix[j, k]
-                lines.append(
-                    f"  {feat_name:>15s} {coef_val:>12.4f} "
-                    f"{se_val:>12.4f} {z_val:>12.4f}"
-                )
-
-            lines.append("")
-
-        lines.append(f"Residual Deviance: {params.deviance:.2f}")
-        lines.append(f"AIC: {params.aic:.2f}")
-
-        return "\n".join(lines)
+        from pystatistics.multinomial._summary import build_summary
+        return build_summary(self)
 
     def __repr__(self) -> str:
         """Short representation of the solution."""
