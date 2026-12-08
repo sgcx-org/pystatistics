@@ -1,5 +1,19 @@
 # Changelog
 
+## 8.2.1
+
+### Fixed
+
+- **CPU MICE `norm` and `pmm` are fast again.** 8.2.0 made each linear
+  imputation step compute its per-coefficient penalty with an extra pass over
+  the data, which made the CPU backend 8–13% slower than 8.1.0 and the CUDA
+  backend 5–11% slower. The penalty is now read from a quantity the step
+  already computes. On 20 predictors with 20% missing (m = 20, 10 iterations),
+  CPU `pmm` takes 2.59 s at n = 5,000 and 12.45 s at n = 20,000, against
+  2.82 s and 13.62 s under 8.2.0 and 2.55 s and 12.27 s under 8.1.0.
+  Imputations are statistically unchanged; individual draws can differ from
+  8.2.0's in the last floating-point digits.
+
 ## 8.2.0
 
 MICE imputations no longer depend on the units the predictors are recorded

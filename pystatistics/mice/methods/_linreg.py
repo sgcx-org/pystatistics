@@ -31,7 +31,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from pystatistics.mice.methods._ridge import DEFAULT_RIDGE as _DEFAULT_RIDGE
-from pystatistics.mice.methods._ridge import column_sumsq_safe
+from pystatistics.mice.methods._ridge import safe_sumsq
 
 
 @dataclass(frozen=True)
@@ -83,7 +83,8 @@ def bayes_linreg_draw(
     # so G^{-1} = S Gt^{-1} S with Gt = S X'X S + rho I, a matrix with unit-scale
     # diagonal whose condition number is at most 1 + n_params/rho regardless of
     # how the columns are scaled.
-    s = 1.0 / np.sqrt(column_sumsq_safe(Xa))
+    # d_c = (X'X)_cc: read off the Gram already formed, not recomputed from X.
+    s = 1.0 / np.sqrt(safe_sumsq(np.diag(XtX)))
     Gt = (s[:, None] * XtX * s[None, :]) + ridge * np.eye(n_params)
 
     Vt = np.linalg.inv(Gt)
