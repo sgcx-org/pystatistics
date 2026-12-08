@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy.optimize import minimize, approx_fprime
-from scipy.linalg import cho_factor, cho_solve
+from scipy.linalg import cho_factor, cho_solve, cholesky, solve_triangular
 
 from pystatistics.core.exceptions import (
     ConvergenceError, ValidationError, NotPositiveDefiniteError,
@@ -242,7 +242,7 @@ def _fit_multinom_gpu(
     X_host = (X.detach().cpu().numpy().astype(np.float64)
               if hasattr(X, "detach") else np.asarray(X, dtype=np.float64))
     hessian = _multinom_hessian(params_flat, X_host, n_classes)
-    vcov = _invert_information_pd(hessian)
+    vcov = _invert_information_pd(hessian, X_host)
 
     return params_flat, vcov, n_iter, converged, like
 
@@ -338,7 +338,7 @@ def _compute_vcov(
     backend uses.
     """
     hessian = _multinom_hessian(params_flat, X, n_classes)
-    return _invert_information_pd(hessian)
+    return _invert_information_pd(hessian, X)
 
 
 def _multinom_hessian(
@@ -370,8 +370,61 @@ def _multinom_hessian(
     return hessian
 
 
+# Floor on the smallest eigenvalue of the whitened observed information (see
+# ``_relative_information_floor``). Those eigenvalues are effective per-observation
+# variance weights in [0, 1]; a direction whose weight is below sqrt(machine eps)
+# carries no usable information, so its variance is not identified.
+_MIN_RELATIVE_INFORMATION = float(np.sqrt(np.finfo(np.float64).eps))
+
+_NOT_IDENTIFIED_MSG = (
+    "Multinomial observed information is not positive definite — the "
+    "coefficient variance-covariance is not identified. This is the "
+    "signature of complete or quasi separation (a class perfectly "
+    "predicted by the design) or collinear predictors; the standard "
+    "errors would be meaningless. Check for a separable class or "
+    "collinear columns in X."
+)
+
+
+def _relative_information_floor(
+    hessian: NDArray[np.floating[Any]],
+    X: NDArray[np.floating[Any]],
+    n_nonref: int,
+) -> float:
+    """Smallest eigenvalue of the observed information whitened by the design.
+
+    Returns ``λ_min(B⁻¹ H B⁻ᵀ)`` where ``B = I_{J-1} ⊗ L`` and ``L Lᵀ = XᵀX``:
+    the minimum over coefficient directions ``v`` of ``vᵀHv / vᵀ(I⊗XᵀX)v``. Each
+    observation contributes ``x xᵀ ⊗ (diag(p) − p pᵀ)`` to ``H``, and that
+    weight matrix has eigenvalues in ``[0, 1]``, so the result is an effective
+    variance weight in ``[0, 1]``, invariant to the scale of the columns of X
+    and of the sample size. Under complete or quasi separation the optimizer
+    drives the coefficients toward infinity and the fitted probabilities to 0/1,
+    so the weight in the separating direction collapses to ~0.
+
+    Raises NotPositiveDefiniteError if ``XᵀX`` is itself singular (collinear X).
+    """
+    p = X.shape[1]
+    try:
+        L = cholesky(X.T @ X, lower=True)
+    except np.linalg.LinAlgError as exc:
+        raise NotPositiveDefiniteError(
+            _NOT_IDENTIFIED_MSG, matrix_name="multinomial observed information",
+        ) from exc
+    whitened = np.empty_like(hessian)
+    for j in range(n_nonref):
+        rj = slice(j * p, (j + 1) * p)
+        for k in range(n_nonref):
+            rk = slice(k * p, (k + 1) * p)
+            left = solve_triangular(L, hessian[rj, rk], lower=True)
+            whitened[rj, rk] = solve_triangular(L, left.T, lower=True).T
+    whitened = 0.5 * (whitened + whitened.T)
+    return float(np.linalg.eigvalsh(whitened)[0])
+
+
 def _invert_information_pd(
     hessian: NDArray[np.floating[Any]],
+    X: NDArray[np.floating[Any]],
 ) -> NDArray[np.floating[Any]]:
     """Invert the observed information to a variance-covariance matrix, with a
     positive-definiteness gate.
@@ -385,18 +438,31 @@ def _invert_information_pd(
     is device-independent: it runs in float64 on the host for the CPU path and for
     BOTH GPU precisions (the fp32 GPU path assembles its Hessian in fp64 — on
     device where available, else on the host — precisely so this gate is trustworthy).
+
+    Cholesky failure alone is NOT a sufficient test. Under complete separation
+    the whole Hessian collapses to roundoff level (entries ~1e-8 against a design
+    Gram of ~1e2), and whether its smallest eigenvalue lands at -4e-13 or +4e-13
+    depends on the BLAS: Accelerate (macOS) made Cholesky fail, MKL (Linux) made
+    it succeed and return variances of ~1e12. The gate therefore also rejects an
+    information matrix whose smallest eigenvalue, relative to the design
+    (``_relative_information_floor``), is below ``_MIN_RELATIVE_INFORMATION`` —
+    a scale-aware, platform-independent criterion.
     """
+    n_nonref = hessian.shape[0] // X.shape[1]
+    floor = _relative_information_floor(hessian, X, n_nonref)
+    if not floor > _MIN_RELATIVE_INFORMATION:
+        raise NotPositiveDefiniteError(
+            _NOT_IDENTIFIED_MSG
+            + f" (smallest information eigenvalue relative to X'X: {floor:.3g}, "
+            f"floor {_MIN_RELATIVE_INFORMATION:.3g})",
+            matrix_name="multinomial observed information",
+            min_eigenvalue=floor,
+        )
     try:
         chol = cho_factor(hessian, lower=True)
     except np.linalg.LinAlgError as exc:
         raise NotPositiveDefiniteError(
-            "Multinomial observed information is not positive definite — the "
-            "coefficient variance-covariance is not identified. This is the "
-            "signature of complete or quasi separation (a class perfectly "
-            "predicted by the design) or collinear predictors; the standard "
-            "errors would be meaningless. Check for a separable class or "
-            "collinear columns in X.",
-            matrix_name="multinomial observed information",
+            _NOT_IDENTIFIED_MSG, matrix_name="multinomial observed information",
         ) from exc
     return cho_solve(chol, np.eye(hessian.shape[0]))
 

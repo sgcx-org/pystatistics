@@ -96,7 +96,13 @@ def five_class_data():
 
 @pytest.fixture
 def well_separated_data():
-    """Well-separated 3-class data for accuracy testing."""
+    """Well-separated 3-class data for accuracy testing.
+
+    Six labels are swapped so every pair of classes overlaps: clusters this far
+    apart are otherwise linearly separable, and a separated fit has no
+    identified vcov (multinom then raises NotPositiveDefiniteError, see
+    TestFailureCases). Accuracy stays near 98%.
+    """
     rng = np.random.default_rng(99)
     n_per_class = 100
     n = n_per_class * 3
@@ -112,6 +118,10 @@ def well_separated_data():
     ])
     X = np.column_stack([np.ones(n), X_raw])
     y = np.repeat(np.arange(3), n_per_class)
+    # Relabel one point of each class j as each other class k.
+    for j in range(3):
+        for slot, k in enumerate(c for c in range(3) if c != j):
+            y[j * n_per_class + slot] = k
 
     return y, X
 
@@ -478,6 +488,72 @@ class TestFailureCases:
         X = np.column_stack([np.ones(n), x, z])
         with pytest.raises(NotPositiveDefiniteError, match="not positive definite"):
             multinom(y, X, max_iter=2000)
+
+    def test_separation_gate_does_not_rely_on_cholesky(self):
+        """The separated-data Hessian collapses to roundoff level; whether its
+        smallest eigenvalue comes out at -4e-13 or +4e-13 depends on the BLAS
+        (Accelerate made Cholesky fail, MKL on Linux let it succeed). Nudge that
+        Hessian so Cholesky certainly succeeds: the gate must still refuse."""
+        from scipy.optimize import minimize
+        from pystatistics.core.exceptions import NotPositiveDefiniteError
+        from pystatistics.multinomial._likelihood import (
+            multinomial_negloglik, multinomial_gradient,
+        )
+        from pystatistics.multinomial._solver import (
+            _invert_information_pd, _multinom_hessian,
+        )
+        rng = np.random.default_rng(3)
+        n = 180
+        x = rng.standard_normal(n)
+        z = rng.standard_normal(n)
+        y = np.where(x > 0.8, 2, np.where(z > 0, 1, 0))
+        X = np.column_stack([np.ones(n), x, z])
+        Y = np.eye(3)[y]
+        fit = minimize(multinomial_negloglik, np.zeros(6), args=(Y, X, 3),
+                       method="L-BFGS-B", jac=multinomial_gradient,
+                       options={"maxiter": 2000, "ftol": 1e-8, "gtol": 1e-8})
+        H = _multinom_hessian(fit.x, X, 3) + 1e-11 * np.eye(6)
+        np.linalg.cholesky(H)   # positive definite in floating point
+        with pytest.raises(NotPositiveDefiniteError, match="not positive definite"):
+            _invert_information_pd(H, X)
+
+    def test_quasi_separation_fails_loud(self):
+        """Quasi separation (class 1 never below x = 0, ties at the boundary)
+        leaves the information singular in the separating direction."""
+        from pystatistics.core.exceptions import NotPositiveDefiniteError
+        rng = np.random.default_rng(11)
+        n = 200
+        x = np.round(rng.standard_normal(n), 1)
+        z = rng.standard_normal(n)
+        y = np.where(x > 0, 1, 0)
+        tie = np.flatnonzero(x == 0)
+        y[tie] = np.arange(tie.size) % 2          # both classes at x == 0
+        y = np.where(z > 1.0, 2, y)               # third class overlaps both
+        X = np.column_stack([np.ones(n), x, z])
+        with pytest.raises(NotPositiveDefiniteError, match="not positive definite"):
+            multinom(y, X, max_iter=2000)
+
+    def test_gate_is_scale_invariant(self, three_class_data):
+        """The identification gate compares the information with the design:
+        rescaling columns of X (H -> (I kron D) H (I kron D)) leaves its
+        statistic unchanged, so badly scaled but identified fits pass."""
+        from pystatistics.multinomial._solver import (
+            _multinom_hessian, _relative_information_floor,
+            _MIN_RELATIVE_INFORMATION,
+        )
+        y, X, _ = three_class_data
+        fit = multinom(y, X)
+        beta = fit.coefficients.ravel()
+        H = _multinom_hessian(beta, X, 3)
+        d = np.array([1.0, 1e-4, 1e4])
+        Xs = X * d
+        Hs = _multinom_hessian(beta / np.tile(d, 2), Xs, 3)
+        np.testing.assert_allclose(Hs, H * np.outer(np.tile(d, 2), np.tile(d, 2)),
+                                   rtol=1e-10)
+        base = _relative_information_floor(H, X, 2)
+        scaled = _relative_information_floor(Hs, Xs, 2)
+        assert base > 1e3 * _MIN_RELATIVE_INFORMATION
+        np.testing.assert_allclose(scaled, base, rtol=1e-8)
 
     def test_non_integer_y(self):
         """Non-integer y values should raise ValidationError."""
