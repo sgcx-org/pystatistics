@@ -27,12 +27,18 @@ from pystatistics.core.exceptions import SingularMatrixError, ValidationError
 def check_vcov_defined(
     *,
     penalized: bool,
-    rank: int,
+    rank: int | None,
     pivot: Any,
     names: tuple[str, ...],
     model: str,
 ) -> None:
-    """Raise unless the fit has a well-defined coefficient covariance."""
+    """Raise unless the fit has a well-defined coefficient covariance.
+
+    ``rank`` is the pivoted-QR rank of a CPU fit. Pass None for a GPU fit: its
+    rank is a float32 estimate that flags designs which are ill-conditioned
+    but full rank in float64, so rank is judged instead from the float64 Gram
+    matrix in :func:`vcov_from_gram`.
+    """
     p = len(names)
     if penalized:
         raise ValidationError(
@@ -40,7 +46,7 @@ def check_vcov_defined(
             "(X'WX)^{-1} covariance does not apply to a biased estimator. "
             "Refit without l2= for inference."
         )
-    if rank < p:
+    if rank is not None and rank < p:
         aliased = ()
         if pivot is not None:
             aliased = tuple(names[i] for i in np.asarray(pivot)[rank:])
@@ -73,9 +79,25 @@ def vcov_from_gram(
     gram: NDArray[np.floating[Any]],
     scale: float,
 ) -> NDArray[np.floating[Any]]:
-    """``scale * gram^{-1}`` for a float64 Gram matrix ``X'WX``."""
+    """``scale * gram^{-1}`` for a float64 Gram matrix ``X'WX``.
+
+    Raises if the Gram is numerically rank deficient in float64: an
+    eigenvalue below ``p * eps * max eigenvalue`` (the accuracy to which the
+    Gram's eigenvalues are known).
+    """
+    gram = np.asarray(gram, dtype=np.float64)
+    p = gram.shape[0]
+    eig = np.linalg.eigvalsh(0.5 * (gram + gram.T))
+    tol = p * np.finfo(np.float64).eps * max(float(eig[-1]), 0.0)
+    rank = int(np.sum(eig > tol))
+    if rank < p:
+        raise SingularMatrixError(
+            f"vcov is not defined: X'WX is numerically rank deficient in "
+            f"float64 (rank {rank} < {p}).",
+            matrix_name="X'WX", rank=rank, expected_rank=p,
+        )
     try:
-        inv = np.linalg.inv(np.asarray(gram, dtype=np.float64))
+        inv = np.linalg.inv(gram)
     except np.linalg.LinAlgError as exc:
         raise SingularMatrixError(
             "vcov is not defined: X'WX is singular.", matrix_name="X'WX",

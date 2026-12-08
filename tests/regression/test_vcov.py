@@ -114,3 +114,24 @@ def test_lm_no_residual_df_raises():
     sol = fit(X, rng.normal(size=3))
     with pytest.raises(ValidationError, match="residual degrees of freedom"):
         sol.vcov
+
+
+def test_gram_path_accepts_ill_conditioned_full_rank():
+    """GPU fits carry no QR factor; their covariance comes from a float64
+    Gram whose rank is judged in float64, so an ill-conditioned but
+    full-rank design (cond(X) ~ 2e4) still gets a covariance."""
+    from pystatistics.regression._vcov import vcov_from_gram
+    rng = np.random.default_rng(4)
+    x = rng.standard_normal(4000)
+    X = np.column_stack([np.ones(4000), x, x + 1e-4 * rng.standard_normal(4000)])
+    V = vcov_from_gram(X.T @ X, 1.0)
+    np.testing.assert_allclose(V, np.linalg.inv(X.T @ X), rtol=1e-6)
+
+
+def test_gram_path_rejects_singular():
+    from pystatistics.regression._vcov import vcov_from_gram
+    rng = np.random.default_rng(5)
+    x = rng.standard_normal(100)
+    X = np.column_stack([np.ones(100), x, 2.0 * x])
+    with pytest.raises(SingularMatrixError, match="rank deficient"):
+        vcov_from_gram(X.T @ X, 1.0)

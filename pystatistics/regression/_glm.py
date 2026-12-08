@@ -115,9 +115,10 @@ class GLMSolution(SolutionReprMixin):
             check_vcov_defined, vcov_from_gram, vcov_from_qr,
         )
         info = self._result.info
+        has_qr = info.get('R') is not None and info.get('pivot') is not None
         check_vcov_defined(
             penalized=bool(info.get('penalized')),
-            rank=self.rank,
+            rank=self.rank if has_qr else None,
             pivot=info.get('pivot'),
             names=self.parameter_names,
             model="GLM",

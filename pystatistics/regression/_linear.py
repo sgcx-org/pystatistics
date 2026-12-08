@@ -99,9 +99,10 @@ class LinearSolution(SolutionReprMixin):
             check_vcov_defined, vcov_from_gram, vcov_from_qr,
         )
         info = self._result.info
+        has_qr = info.get('R') is not None and info.get('pivot') is not None
         check_vcov_defined(
             penalized=bool(info.get('penalized')),
-            rank=self.rank,
+            rank=self.rank if has_qr else None,
             pivot=info.get('pivot'),
             names=self.parameter_names,
             model="linear model",
@@ -232,9 +233,12 @@ class LinearSolution(SolutionReprMixin):
             self._standard_errors = np.full(p, np.nan, dtype=np.float64)
             return self._standard_errors
 
-        if rank >= p:
-            # Full rank: the diagonal of vcov, so that
-            # standard_errors == sqrt(diag(vcov)) exactly.
+        has_qr = (self._result.info.get('R') is not None
+                  and self._result.info.get('pivot') is not None)
+        if rank >= p or not has_qr:
+            # Full rank (or a GPU fit, whose float32 rank estimate is not
+            # authoritative; vcov judges rank from the float64 Gram): the
+            # diagonal of vcov, so that standard_errors == sqrt(diag(vcov)).
             from pystatistics.core.exceptions import SingularMatrixError
             try:
                 self._standard_errors = np.sqrt(np.diag(self.vcov))
@@ -244,17 +248,11 @@ class LinearSolution(SolutionReprMixin):
 
         # Rank-deficient (CPU pivoted QR): aliased coefficients get NaN, the
         # estimable ones their usual SE. vcov itself refuses this case.
-        pivot = self._result.info.get('pivot')
-        R = self._result.info.get('R')
-        if R is not None and pivot is not None:
-            from pystatistics.regression._vcov import (
-                rank_deficient_standard_errors,
-            )
-            self._standard_errors = rank_deficient_standard_errors(
-                R, pivot, rank, self.rss / df,
-            )
-        else:
-            self._standard_errors = np.full(p, np.nan, dtype=np.float64)
+        from pystatistics.regression._vcov import rank_deficient_standard_errors
+        self._standard_errors = rank_deficient_standard_errors(
+            self._result.info['R'], self._result.info['pivot'], rank,
+            self.rss / df,
+        )
 
         return self._standard_errors
 
