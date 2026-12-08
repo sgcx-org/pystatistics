@@ -159,7 +159,7 @@ class TestKSEdgeCases:
     def test_summary(self):
         """summary() produces readable output."""
         result = ks_test([1, 2, 3, 4, 5], [3, 4, 5, 6, 7])
-        s = result.summary()
+        s = str(result.summary())
         assert "Kolmogorov-Smirnov" in s
         assert "p-value" in s
 

@@ -64,7 +64,7 @@ class TestOneSampleTTest:
     def test_summary_format(self):
         """summary() produces R-style output."""
         result = t_test([1, 2, 3, 4, 5], pop_mean=3)
-        s = result.summary()
+        s = str(result.summary())
         assert "One Sample t-test" in s
         assert "data:  x" in s
         assert "p-value" in s
