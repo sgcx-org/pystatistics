@@ -1,5 +1,94 @@
 # Changelog
 
+## 8.0.0
+
+Breaking release. Every `summary()` in the library now returns a `Summary`
+object instead of a string. `mvnmle` gains standard errors and confidence
+intervals, converges by default on data whose columns are on very different
+scales, and carries variable names. Multinomial regression now refuses to
+report standard errors for separated data on every platform.
+
+### Changed (breaking)
+
+- **`summary()` returns a `Summary` object, not a string.** This applies to
+  every model and test in the library. Printing a summary, or letting the
+  REPL or Jupyter display it, shows the report. Outside `mvnmle` the report is
+  unchanged character for character. Code that used the return value as a
+  string (`in`, `split`, concatenation, `==`) must call `str(fit.summary())`.
+  The numbers behind each report can now be read without parsing text:
+  - `summary["coefficients"]`, `summary["forecast"]` and similar are
+    `SummaryTable` objects with row and column labels, a read-only `values`
+    array, and `column()`, `to_dict()` and `to_dataframe()` (pandas
+    optional).
+  - `summary.fit` holds scalar statistics such as `r_squared`, `aic` or
+    `p_value`.
+  - Some tables hold more than the printed report shows, for example every
+    Kaplan–Meier time point, unblanked factor loadings, and multinomial
+    p-values.
+
+  The new classes are `pystatistics.core.Summary` and
+  `pystatistics.core.SummaryTable`.
+- **`mvnmle`: a redesigned, labelled report.**
+  - Each variable is listed by name with its mean and standard deviation,
+    standard errors and confidence intervals, rounded to the precision the
+    standard error supports.
+  - Correlations are listed as named pairs with standard errors and
+    intervals: by default the 10 largest in absolute value, or all of them
+    with `summary(n_correlations=None)`. The summary's `correlations` table
+    always holds every pair.
+  - A fit that did not converge shows estimates only and says why.
+- **`mvnmle`: fits on standardized columns.** The direct and EM methods fit
+  the model to columns centred and scaled by their observed mean and standard
+  deviation, then map the estimates and log-likelihood back exactly.
+  - This fixes non-convergence on data whose columns differ greatly in scale.
+    On an 11-variable NHANES cardiometabolic panel, the default fit went from
+    not converging within the iteration limit to converging in 26 iterations.
+  - Estimates change only within optimizer tolerance.
+  - The EM convergence tolerance no longer depends on the units of the data.
+    `result.info['standardized']` records the rescaling.
+- **`mvnmle`: the direct method's default `max_iter` rises from 100 to 500.**
+  Small, heavily incomplete problems such as the bundled `missvals` data need
+  just over 100 iterations, and now converge within the default limit.
+- **`multinom`: separated data now raises on every platform.** On completely
+  or quasi-separated data the information matrix is singular up to roundoff.
+  Whether `NotPositiveDefiniteError` was raised used to depend on the linear
+  algebra library: it was raised on macOS, but Linux returned meaningless
+  standard errors of around 1e6. The check now also measures how close the
+  information is to singular relative to the design, independent of column
+  scale and sample size, and raises in both cases. The error reports the
+  measured value as `min_eigenvalue`.
+
+### Added
+
+- **`mvnmle`: standard errors and confidence intervals.**
+  - `MVNSolution.vcov` is the asymptotic covariance of the estimated means and
+    covariance entries, labelled by `parameter_names`. It is the inverse of
+    the exact observed information of the observed-data likelihood, which is
+    the valid basis under missing at random.
+  - It is computed in double precision on the CPU, whichever backend fitted
+    the model.
+  - New accessors:
+    - `standard_errors` and `conf_int` for the means
+    - `covariance_standard_errors` and `covariance_conf_int`
+    - `sd_standard_errors` and `sd_conf_int` (intervals on the log scale)
+    - `correlation_standard_errors` and `correlation_conf_int` (delta method,
+      Fisher-z intervals)
+  - `mlest(..., conf_level=0.95)` sets the confidence level.
+  - Requesting inference from a fit that did not converge raises
+    `ConvergenceError`.
+  - Standard errors agree with R's lavaan (saturated model, full-information
+    ML, observed information) to within 2e-5.
+- **`mvnmle`: variable names.** A DataFrame's column labels, or
+  `mlest(X, names=[...])` for an array, travel with the fit through
+  `names`, `parameter_names`, `to_dict()` and the report. Unnamed columns are
+  `x0, x1, ...`. `analyze_patterns(data, names=...)` gives each pattern
+  `variable_names`, `observed_variables` and `missing_variables`.
+- **`ConvergenceWarning`.** `mlest` emits
+  `pystatistics.core.ConvergenceWarning`, a `UserWarning`, when it returns a
+  fit with `converged=False`. Use
+  `warnings.simplefilter('error', ConvergenceWarning)` to turn it into an
+  error.
+
 ## 7.0.0
 
 Breaking release for `mvnmle`. The direct estimator is now available without

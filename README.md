@@ -399,6 +399,27 @@ pip install pystatistics[dev]
 
 ## What's New
 
+### 8.0.0 — `summary()` returns an object; `mvnmle` standard errors (breaking)
+
+- **Breaking: every `summary()` returns a `Summary` object.** Printing it shows
+  the same report as before. The numbers behind the report are available as
+  labelled tables, for example `fit.summary()["coefficients"].to_dataframe()`,
+  and as `summary.fit` for scalar statistics. Code that treated the return
+  value as a string needs `str(fit.summary())`.
+- **`mvnmle` reports standard errors and confidence intervals** for means,
+  covariances, standard deviations and correlations, from the observed
+  information (`vcov`, `standard_errors`, `conf_int`, and so on). They agree
+  with R's lavaan to within 2e-5.
+- **`mvnmle` converges by default on data whose columns differ greatly in
+  scale.** It fits on internally standardized columns and maps the result back
+  exactly. The direct method's default `max_iter` is now 500, and a fit that
+  does not converge emits a `ConvergenceWarning`.
+- **`mvnmle` uses variable names** from DataFrame columns or `names=`, and its
+  report is shorter and labelled.
+- **`multinom` raises on separated data on every platform**, where Linux used
+  to return meaningless standard errors.
+  See the [changelog](CHANGELOG.md).
+
 ### 7.0.0 — `mvnmle` without PyTorch; reference optimizer removed (breaking)
 
 - **The direct MVN MLE estimator no longer needs PyTorch.** Without PyTorch
