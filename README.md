@@ -399,6 +399,15 @@ pip install pystatistics[dev]
 
 ## What's New
 
+### 8.2.0 — scale-equivariant MICE
+
+- **MICE imputations no longer depend on the units of the predictors.** The
+  penalties that keep each conditional model stable now scale with each
+  coefficient, so data whose columns differ greatly in scale are imputed as
+  R's `mice` imputes them; under 8.1.0, pooled intervals could badly
+  undercover there. Imputations on similarly scaled data change only slightly.
+  See the [changelog](CHANGELOG.md).
+
 ### 8.1.0 — `vcov` on regression-type models
 
 - **Coefficient covariance matrices**: linear models, GLMs, Cox models, mixed

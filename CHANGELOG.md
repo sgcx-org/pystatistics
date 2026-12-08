@@ -1,5 +1,43 @@
 # Changelog
 
+## 8.2.0
+
+MICE imputations no longer depend on the units the predictors are recorded
+in. This changes imputations on data whose columns differ in scale.
+
+### Changed
+
+- **MICE penalties are scale-equivariant.** Every conditional model used one
+  penalty sized by the average column magnitude, so rescaling a predictor
+  (income in dollars instead of thousands, say) changed the imputations. On
+  data whose columns differed greatly in scale, coefficients of small-scale
+  predictors were shrunk far more than intended and confidence intervals
+  after pooling undercovered badly.
+  - `norm` and `pmm` now use a per-coefficient ridge, `1e-5 * Diag(X'X)`,
+    the same relative size as R's fallback.
+  - `logreg`, `polyreg` and `polr` now give the slopes a weakly informative
+    Normal(0, 2.5²) prior on the scale of Gelman et al. (2008): per unit range
+    for two-valued predictors and per two standard deviations otherwise. Its
+    effect on well-identified slopes vanishes as n grows, and completely
+    separated fits still give finite, bounded imputations.
+  - On simulated mixed-type data with predictors on scales 1000, 0.1 and 1
+    (n = 600, 30% missing, 150 replicates), pooled 95% intervals for a
+    logistic regression now cover 93–95% of the time on CPU and 91–95% on
+    Apple GPUs, as R's `mice` does (93–96%); 8.1.0 covered 19–82%. Imputed
+    nominal and ordinal values agree with the true values as often as R's.
+  - On data whose columns are on similar scales, imputations change only
+    slightly.
+
+### Added
+
+- **`PYSTATISTICS_MICE_NAIVE` environment variable (benchmarking only).** It
+  turns off, by name, the GPU MICE backend's workarounds for Apple GPUs so
+  their effect can be measured: `tri_solve`, `searchsorted`, `sync`, or
+  `all`. Unset means the normal, optimized path. `searchsorted` can change
+  which donors `pmm` draws on heavily tied data; the others leave the
+  imputations unchanged within single-precision tolerance. This is not a
+  supported API and may change.
+
 ## 8.1.0
 
 Regression-type models now expose the coefficient covariance matrix as
