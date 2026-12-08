@@ -296,7 +296,7 @@ class TestSummary:
     def test_summary_text_output(self):
         """summary() method returns formatted text."""
         result = summary([1, 2, 3, 4, 5])
-        text = result.summary()
+        text = str(result.summary())
         assert "Min." in text
         assert "Median" in text
         assert "Max." in text
