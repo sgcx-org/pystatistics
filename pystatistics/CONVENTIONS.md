@@ -369,6 +369,8 @@ fit that explicitly ran in float32 cannot be held to float64 convergence.
   | coefficients (array) | `.coefficients` |
   | coefficients (labeled dict) | `.coef` |
   | standard errors | `.standard_errors` |
+  | coefficient covariance | `.vcov` — a property, `(p, p)`, rows/columns ordered as `.parameter_names`, with `.standard_errors == sqrt(diag(.vcov))` exactly; raises (`SingularMatrixError` / `ValidationError`) when no covariance exists (rank deficiency, singular information, penalized fit) instead of returning a pseudo-inverse or NaN |
+  | coefficient labels | `.parameter_names` — tuple labelling `.coefficients`, `.standard_errors` and `.vcov` (for a model whose `.coef` covers every coefficient, the keys of `.coef`) |
   | fitted values | `.fitted_values` |
   | residuals | `.residuals` (GLM-style variants: `.residuals_deviance`, `.residuals_pearson`, `.residuals_working`, `.residuals_response`) |
   | test statistics | `.z_values` (z-test) / `.t_values` (t-test) — never `.test_statistics` |

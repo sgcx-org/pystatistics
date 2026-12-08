@@ -75,6 +75,34 @@ class LMMSolution(SolutionReprMixin):
         return dict(zip(self.params.coefficient_names, self.params.coefficients))
 
     @property
+    def parameter_names(self) -> tuple[str, ...]:
+        """Fixed-effect labels: the keys of ``coef``, and the row/column order
+        of ``vcov`` and ``standard_errors``."""
+        return tuple(self.params.coefficient_names)
+
+    @property
+    def vcov(self) -> NDArray:
+        """Covariance matrix of the fixed effects, ``σ² (X'V*⁻¹X)⁻¹``.
+
+        ``V* = ZΛΛ'Z' + I`` at the fitted variance parameters (REML or ML, as
+        fitted). Shape (p, p), ordered as ``parameter_names``, with
+        ``standard_errors == sqrt(diag(vcov))``. Matches lme4's
+        ``vcov(lmer)`` (the fixed-effect block). Raises
+        ``SingularMatrixError`` when the fixed-effect design is collinear.
+        """
+        vcov = self.params.vcov
+        if vcov is None:
+            from pystatistics.core.exceptions import SingularMatrixError
+            p = len(self.params.coefficients)
+            raise SingularMatrixError(
+                "vcov is not defined: the fixed-effect information X'V*⁻¹X "
+                "is singular (collinear fixed effects). Drop the redundant "
+                "columns and refit.",
+                matrix_name="X'V*⁻¹X", expected_rank=p,
+            )
+        return vcov
+
+    @property
     def standard_errors(self) -> NDArray:
         """Standard errors of fixed effects."""
         return self.params.se
@@ -303,6 +331,37 @@ class GLMMSolution(SolutionReprMixin):
     def coef(self) -> dict[str, float]:
         """Fixed effects as name → value dict (alias of ``fixef``)."""
         return dict(zip(self.params.coefficient_names, self.params.coefficients))
+
+    @property
+    def parameter_names(self) -> tuple[str, ...]:
+        """Fixed-effect labels: the keys of ``coef``, and the row/column order
+        of ``vcov`` and ``standard_errors``."""
+        return tuple(self.params.coefficient_names)
+
+    @property
+    def vcov(self) -> NDArray:
+        """Covariance matrix of the fixed effects (Laplace approximation).
+
+        The inverse of the p×p Schur complement of the penalized system at the
+        conditional mode, with the variance parameters held fixed. Shape
+        (p, p), ordered as ``parameter_names``, with
+        ``standard_errors == sqrt(diag(vcov))``. This is lme4's
+        ``vcov(glmer, use.hessian = FALSE)``; lme4's default
+        (``use.hessian = TRUE``) instead inverts a finite-difference Hessian
+        over (θ, β) jointly and can differ slightly. Raises
+        ``SingularMatrixError`` when the fixed-effect design is collinear.
+        """
+        vcov = self.params.vcov
+        if vcov is None:
+            from pystatistics.core.exceptions import SingularMatrixError
+            p = len(self.params.coefficients)
+            raise SingularMatrixError(
+                "vcov is not defined: the fixed-effect information X'V*⁻¹X "
+                "is singular (collinear fixed effects). Drop the redundant "
+                "columns and refit.",
+                matrix_name="X'V*⁻¹X", expected_rank=p,
+            )
+        return vcov
 
     @property
     def standard_errors(self) -> NDArray:

@@ -167,6 +167,20 @@ def solve_cox_newton(
     )
 
 
+def usable_covariance(variance: NDArray) -> NDArray | None:
+    """The symmetrized coefficient covariance, or None if it is not usable.
+
+    ``variance`` is the inverse information. It is unusable (None) when any
+    entry is non-finite or a diagonal entry is not positive — a numerically
+    singular information matrix. Symmetrizing leaves the diagonal bit-for-bit
+    unchanged, so ``sqrt(diag)`` of the result equals the reported SEs.
+    """
+    cov = 0.5 * (variance + variance.T)
+    if not (np.all(np.isfinite(cov)) and np.all(np.diag(cov) > 0)):
+        return None
+    return cov
+
+
 def flag_infinite_coefs(
     beta: NDArray,
     score: NDArray,

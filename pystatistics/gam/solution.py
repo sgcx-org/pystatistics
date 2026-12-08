@@ -147,8 +147,65 @@ class GAMSolution(SolutionReprMixin):
 
     @property
     def covariance(self) -> NDArray:
-        """Bayesian posterior covariance of the coefficients (mgcv ``Vp``)."""
+        """Bayesian posterior covariance of the coefficients (mgcv ``Vp``),
+        as stored: coordinates dropped for rank deficiency carry zero rows and
+        columns. Prefer ``vcov``, the library-wide accessor, which refuses a
+        rank-deficient fit instead.
+        """
         return self._result.params.covariance
+
+    @property
+    def vcov(self) -> NDArray:
+        """Covariance matrix of ALL coefficients: the Bayesian posterior
+        covariance ``Vp = scale * (X'WX + S_lambda)^{-1}``.
+
+        This is mgcv's default ``vcov(gam)`` (``Vp``), not the frequentist
+        ``Ve`` (``vcov(gam, freq = TRUE)``): it is the covariance behind
+        ``standard_errors``, ``conf_int`` and the summary's parametric table,
+        and its intervals have close to nominal across-the-function coverage
+        (Wood 2017, sec. 6.10). Smoothing parameters are treated as fixed
+        (mgcv's ``Vp``, not the corrected ``Vc``). Shape (p, p) over the
+        parametric block and every smooth's basis coefficients, ordered as
+        ``parameter_names``, with ``standard_errors == sqrt(diag(vcov))``.
+
+        Raises ``SingularMatrixError`` when the penalized fit dropped
+        coordinates for rank deficiency.
+        """
+        p = len(self._result.params.coefficients)
+        rank = self._result.info.get("rank", p)
+        if rank < p:
+            from pystatistics.core.exceptions import SingularMatrixError
+            raise SingularMatrixError(
+                f"vcov is not defined: the penalized GAM fit is rank deficient "
+                f"(rank {rank} < {p} coefficients). Reduce the basis dimension "
+                "or remove the redundant terms and refit.",
+                matrix_name="X'WX + S_lambda", rank=int(rank), expected_rank=p,
+            )
+        return self._result.params.covariance
+
+    @property
+    def parameter_names(self) -> tuple[str, ...]:
+        """Labels of every coefficient: the row/column order of ``vcov`` and
+        ``standard_errors``.
+
+        The parametric labels (the keys of ``coef``) followed by each smooth's
+        basis coefficients, labelled as mgcv does: ``s(x).1``, ``s(x).2``, ...
+        """
+        p = len(self._result.params.coefficients)
+        labels: list[str | None] = [None] * p
+        param = list(self.coef)
+        labels[:len(param)] = param
+        for info in self._smooth_infos:
+            start, end = info.coef_indices
+            for j in range(start, end):
+                labels[j] = f"{info.term_name}.{j - start + 1}"
+        missing = [i for i, lab in enumerate(labels) if lab is None]
+        if missing:
+            raise RuntimeError(
+                f"internal: coefficients {missing} are not covered by the "
+                "parametric block or any smooth"
+            )
+        return tuple(labels)  # type: ignore[arg-type]
 
     @property
     def standard_errors(self) -> NDArray:

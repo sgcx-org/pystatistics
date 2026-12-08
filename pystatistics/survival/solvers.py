@@ -31,6 +31,7 @@ from pystatistics.survival._logrank import logrank_test
 from pystatistics.survival._cox import cox_fit
 from pystatistics.survival._cox_strata import cox_fit_stratified
 from pystatistics.survival._cox_robust import cox_robust_variance
+from pystatistics.survival._cox_newton import usable_covariance
 from pystatistics.survival._cox_zph import CoxZphSolution, cox_zph_compute
 from pystatistics.survival._discrete import discrete_time_fit
 from pystatistics.survival.solution import (
@@ -232,6 +233,8 @@ def _apply_robust_se(params, design, ties, cluster_arr):
         p_values=p_values,
         robust=True,
         naive_standard_errors=params.standard_errors,
+        vcov=usable_covariance(rv["robust_cov"]),
+        naive_vcov=params.vcov,
     )
 
 

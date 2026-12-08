@@ -54,6 +54,7 @@ class LinearSolution(SolutionReprMixin):
     _standard_errors: NDArray[np.floating[Any]] | None = None
     _t_statistics: NDArray[np.floating[Any]] | None = None
     _p_values: NDArray[np.floating[Any]] | None = None
+    _vcov: NDArray[np.floating[Any]] | None = None
 
     @property
     def coefficients(self) -> NDArray[np.floating[Any]]:
@@ -66,8 +67,68 @@ class LinearSolution(SolutionReprMixin):
         Returns dict mapping variable names to coefficient values.
         Falls back to 'B[0]', 'B[1]'... when names are not available.
         """
-        names = self._names or tuple(f"B[{i}]" for i in range(len(self.coefficients)))
-        return dict(zip(names, self.coefficients.tolist()))
+        return dict(zip(self.parameter_names, self.coefficients.tolist()))
+
+    @property
+    def parameter_names(self) -> tuple[str, ...]:
+        """Coefficient labels: the keys of ``coef``, and the row/column order
+        of ``vcov`` and ``standard_errors``. ``B[i]`` when no names were given.
+        """
+        if self._names:
+            return tuple(self._names)
+        return tuple(f"B[{i}]" for i in range(len(self.coefficients)))
+
+    @property
+    def vcov(self) -> NDArray[np.floating[Any]]:
+        """Covariance matrix of the coefficients, ``sigma^2 (X'WX)^{-1}``.
+
+        ``sigma^2 = RSS / df_residual``; ``W`` holds the prior weights (identity
+        for OLS). Shape (p, p), ordered as ``parameter_names``, and
+        ``standard_errors == sqrt(diag(vcov))``. Matches R's ``vcov(lm)``.
+
+        Raises ``SingularMatrixError`` for a rank-deficient fit (R would
+        return NA rows for the aliased coefficients), and ``ValidationError``
+        for a penalized (ridge) fit or one with no residual degrees of freedom.
+        """
+        if self._vcov is None:
+            self._vcov = self._compute_vcov()
+        return self._vcov
+
+    def _compute_vcov(self) -> NDArray[np.floating[Any]]:
+        from pystatistics.regression._vcov import (
+            check_vcov_defined, vcov_from_gram, vcov_from_qr,
+        )
+        info = self._result.info
+        check_vcov_defined(
+            penalized=bool(info.get('penalized')),
+            rank=self.rank,
+            pivot=info.get('pivot'),
+            names=self.parameter_names,
+            model="linear model",
+        )
+        df = self.df_residual
+        if df <= 0:
+            from pystatistics.core.exceptions import ValidationError
+            raise ValidationError(
+                "vcov is not defined with no residual degrees of freedom "
+                f"(n - rank = {df}): sigma^2 cannot be estimated."
+            )
+        sigma_sq = self.rss / df
+        R = info.get('R')
+        pivot = info.get('pivot')
+        if R is not None and pivot is not None:
+            return vcov_from_qr(R, pivot, sigma_sq)
+        # GPU backends keep no QR factor: invert a float64 Gram recomputed on
+        # the host (never the backend's float32 device Gram; see
+        # standard_errors).
+        weights = info.get('weights')
+        if weights is None:
+            gram = self._design.XtX()
+        else:
+            X = self._design.X
+            w = np.asarray(weights, dtype=np.float64)
+            gram = X.T @ (w[:, None] * X)
+        return vcov_from_gram(gram, sigma_sq)
 
     @property
     def residuals(self) -> NDArray[np.floating[Any]]:
@@ -144,17 +205,12 @@ class LinearSolution(SolutionReprMixin):
 
     @property
     def standard_errors(self) -> NDArray[np.floating[Any]]:
-        """
-        Standard errors of coefficients.
+        """Standard errors of the coefficients.
 
-        For CPU QR backend: uses R^{-1} from QR decomposition to compute
-        (X'X)^{-1} = R^{-1} R^{-T}, matching R's backsolve(R, diag(p)) exactly.
-
-        For GPU backend (no R available): uses np.linalg.inv(X'X).
-        # NOT A FALLBACK: mathematically equivalent to QR path,
-        # just a different computation route since GPU doesn't store QR factors.
-
-        For rank-deficient matrices, aliased coefficients get NaN standard errors.
+        For a full-rank fit, exactly ``sqrt(diag(vcov))`` (see ``vcov`` for how
+        the covariance is computed on CPU and GPU). For a rank-deficient fit the
+        aliased coefficients get NaN and the estimable ones their usual SE;
+        penalized (ridge) fits and fits with no residual df get NaN throughout.
         """
         if self._standard_errors is not None:
             return self._standard_errors
@@ -176,66 +232,29 @@ class LinearSolution(SolutionReprMixin):
             self._standard_errors = np.full(p, np.nan, dtype=np.float64)
             return self._standard_errors
 
-        sigma_sq = self.rss / df
+        if rank >= p:
+            # Full rank: the diagonal of vcov, so that
+            # standard_errors == sqrt(diag(vcov)) exactly.
+            from pystatistics.core.exceptions import SingularMatrixError
+            try:
+                self._standard_errors = np.sqrt(np.diag(self.vcov))
+            except SingularMatrixError:
+                self._standard_errors = np.full(p, np.nan, dtype=np.float64)
+            return self._standard_errors
 
+        # Rank-deficient (CPU pivoted QR): aliased coefficients get NaN, the
+        # estimable ones their usual SE. vcov itself refuses this case.
         pivot = self._result.info.get('pivot')
         R = self._result.info.get('R')
-
         if R is not None and pivot is not None:
-            # QR-based SE computation (matches R exactly)
-            from scipy.linalg import solve_triangular
-            pivot = np.array(pivot)
-
-            if rank < p:
-                R_active = R[:rank, :rank]
-                try:
-                    R_inv = solve_triangular(
-                        R_active, np.eye(rank), lower=False
-                    )
-                    XtX_inv_diag = np.sum(R_inv ** 2, axis=1)
-                    se_pivoted = np.sqrt(sigma_sq * XtX_inv_diag)
-                except np.linalg.LinAlgError:
-                    se_pivoted = np.full(rank, np.nan, dtype=np.float64)
-
-                se = np.full(p, np.nan, dtype=np.float64)
-                se[pivot[:rank]] = se_pivoted
-            else:
-                R_sq = R[:p, :p]
-                try:
-                    R_inv = solve_triangular(
-                        R_sq, np.eye(p), lower=False
-                    )
-                    XtX_inv_diag = np.sum(R_inv ** 2, axis=1)
-                    se_pivoted = np.sqrt(sigma_sq * XtX_inv_diag)
-                except np.linalg.LinAlgError:
-                    se_pivoted = np.full(p, np.nan, dtype=np.float64)
-
-                se = np.empty(p, dtype=np.float64)
-                se[pivot] = se_pivoted
-
-            self._standard_errors = se
+            from pystatistics.regression._vcov import (
+                rank_deficient_standard_errors,
+            )
+            self._standard_errors = rank_deficient_standard_errors(
+                R, pivot, rank, self.rss / df,
+            )
         else:
-            # NOT A FALLBACK: mathematically equivalent to the QR path. GPU
-            # backends don't store QR factors, so we compute (X'WX)^{-1}
-            # directly — but from a float64-accurate Gram recomputed on the host,
-            # NEVER the backend's float32 device Gram (``info['gram']``). On an
-            # ill-conditioned design the float32 Gram has lost its smallest
-            # eigenvalue, so inverting it understates the variance and reports
-            # standard errors that are too small (a 4.3.0 regression). For an
-            # ordinary fit this is X'X (Design.XtX, float64); for a weighted fit
-            # it is X'WX recomputed from the float64 design and the prior weights.
-            weights = self._result.info.get('weights')
-            if weights is None:
-                XtX = self._design.XtX()
-            else:
-                X = self._design.X
-                w = np.asarray(weights, dtype=np.float64)
-                XtX = X.T @ (w[:, None] * X)
-            try:
-                XtX_inv = np.linalg.inv(XtX)
-                self._standard_errors = np.sqrt(sigma_sq * np.diag(XtX_inv))
-            except np.linalg.LinAlgError:
-                self._standard_errors = np.full(p, np.nan, dtype=np.float64)
+            self._standard_errors = np.full(p, np.nan, dtype=np.float64)
 
         return self._standard_errors
 
