@@ -379,6 +379,15 @@ fit that explicitly ran in float32 cannot be held to float64 convergence.
 
 - **Display.** Every Solution implements `.summary()` (R-style printed report),
   `__repr__()`, and `_repr_html_()` (Jupyter).
+- **Summary objects.** `.summary()` returns a `core.summary.Summary`, the
+  analogue of R's `summary.lm` object: the numbers behind the report as named
+  `SummaryTable`s (`summary["means"]`, with `.rows`, `.columns`, `.values`,
+  `.to_dataframe()`), the scalar fit statistics as `summary.fit`, and the
+  report itself as `str(summary)` (also its `repr`, so the REPL shows the
+  report). The report is rendered from the tables, never computed separately.
+  Migration is per module: `mvnmle` returns a `Summary`; the other modules
+  still return the report as a `str` until they are moved over. Callers that
+  need text use `str(fit.summary())`, which works for both.
 
 ---
 

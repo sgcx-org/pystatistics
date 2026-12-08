@@ -132,7 +132,7 @@ class TestDirectGPU:
         assert isinstance(result, MVNSolution)
         assert isinstance(result.aic, float)
         assert isinstance(result.bic, float)
-        assert "MVN MLE Results" in result.summary()
+        assert "Multivariate normal maximum likelihood" in str(result.summary())
         d = result.to_dict()
         assert 'muhat' in d
         assert 'loglik' in d
@@ -209,7 +209,7 @@ class TestEMGPU:
         assert isinstance(result, MVNSolution)
         assert isinstance(result.aic, float)
         assert isinstance(result.bic, float)
-        assert "MVN MLE Results" in result.summary()
+        assert "Multivariate normal maximum likelihood" in str(result.summary())
         d = result.to_dict()
         assert 'muhat' in d
         assert 'loglik' in d

@@ -108,9 +108,10 @@ class SolutionReprMixin:
     Every Solution mixes this in (CONVENTIONS.md, result-object section), so the
     notebook surface is uniform library-wide with no per-class duplication.
 
-    Requires the host class to implement ``summary() -> str``.
+    Requires the host class to implement ``summary()`` returning a ``str`` or a
+    :class:`pystatistics.core.summary.Summary` (whose ``str()`` is the report).
     """
 
     def _repr_html_(self) -> str:
         import html as _html
-        return f"<pre>{_html.escape(self.summary())}</pre>"
+        return f"<pre>{_html.escape(str(self.summary()))}</pre>"

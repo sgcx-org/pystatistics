@@ -234,7 +234,7 @@ class TestEMSolutionInterface:
 
     def test_summary_string(self):
         result = mlest(datasets.apple, method='em')
-        summary = result.summary()
+        summary = str(result.summary())
         assert "Multivariate normal maximum likelihood" in summary
         assert "Converged: yes" in summary
         assert "Log-likelihood" in summary

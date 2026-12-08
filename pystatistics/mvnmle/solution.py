@@ -11,6 +11,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pystatistics.core.result import Result, SolutionReprMixin
+from pystatistics.core.summary import Summary
 
 if TYPE_CHECKING:
     from pystatistics.mvnmle.design import MVNDesign
@@ -223,15 +224,21 @@ class MVNSolution(SolutionReprMixin):
         """Non-fatal warnings from computation."""
         return self._result.warnings
 
-    def summary(self, n_correlations: int | None = 10) -> str:
-        """Printed report: fit diagnostics, a row per variable, and correlations.
+    def summary(self, n_correlations: int | None = 10) -> Summary:
+        """Fit summary: tables of estimates and a printed report.
 
-        Means and standard deviations are listed with standard errors and
-        ``conf_level`` intervals; correlations are listed as named pairs, the
-        ``n_correlations`` largest in absolute value (``None`` lists all).
+        Returns a :class:`~pystatistics.core.summary.Summary`. Printing it
+        shows the report: fit diagnostics, means and standard deviations with
+        standard errors and ``conf_level`` intervals, and the
+        ``n_correlations`` largest correlations in absolute value (``None``
+        prints all). The numbers are available without parsing the text:
+        ``summary["means"]``, ``summary["sds"]`` and ``summary["correlations"]``
+        are :class:`~pystatistics.core.summary.SummaryTable` objects (the
+        correlation table always holds every pair), and ``summary.fit`` holds
+        the scalar fit statistics.
         """
-        from pystatistics.mvnmle._summary import format_summary
-        return format_summary(self, n_correlations)
+        from pystatistics.mvnmle._summary import build_summary
+        return build_summary(self, n_correlations)
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for serialization."""

@@ -55,3 +55,19 @@
   and an unlabelled p x p matrix. Values are rounded to the precision their
   standard error supports. A non-converged fit's report omits the inference
   columns and says why.
+- **mvnmle: `summary()` returns a `Summary` object, not a string (breaking).**
+  Printing it, or its `repr`, shows the report as before; `str(fit.summary())`
+  gives the text. The numbers behind the report are available without parsing
+  it: `summary["means"]`, `summary["sds"]` and `summary["correlations"]` are
+  `SummaryTable`s (row and column labels, a read-only `values` array,
+  `column()`, `to_dict()`, `to_dataframe()`), the correlation table holds every
+  pair whatever `n_correlations` prints, and `summary.fit` holds the fit
+  statistics. The new `pystatistics.core.Summary` / `SummaryTable` classes
+  (`core/summary.py`) are the library-wide shape other modules will move to;
+  the shared Jupyter repr accepts either return type.
+- **mvnmle: standard errors checked against R.** New fixture
+  `tests/mvnmle/references/se_lavaan_reference.json` (generator
+  `generate_se_fixtures.R`): lavaan 0.7.4 saturated model, `missing='ml'`,
+  analytic observed information. Estimates and standard errors of means,
+  covariances and correlations agree within 2e-5 on `apple`, `missvals` and a
+  simulated MAR set with column scales from 0.1 to 1000.
