@@ -72,6 +72,7 @@ class GLMSolution(SolutionReprMixin):
     _standard_errors: NDArray[np.floating[Any]] | None = None
     _test_statistics: NDArray[np.floating[Any]] | None = None
     _p_values: NDArray[np.floating[Any]] | None = None
+    _vcov: NDArray[np.floating[Any]] | None = None
 
     @property
     def coefficients(self) -> NDArray[np.floating[Any]]:
@@ -80,8 +81,61 @@ class GLMSolution(SolutionReprMixin):
     @property
     def coef(self) -> dict[str, float]:
         """Named coefficient mapping (like R's coef() or statsmodels .params)."""
-        names = self._names or tuple(f"B[{i}]" for i in range(len(self.coefficients)))
-        return dict(zip(names, self.coefficients.tolist()))
+        return dict(zip(self.parameter_names, self.coefficients.tolist()))
+
+    @property
+    def parameter_names(self) -> tuple[str, ...]:
+        """Coefficient labels: the keys of ``coef``, and the row/column order
+        of ``vcov`` and ``standard_errors``. ``B[i]`` when no names were given.
+        """
+        if self._names:
+            return tuple(self._names)
+        return tuple(f"B[{i}]" for i in range(len(self.coefficients)))
+
+    @property
+    def vcov(self) -> NDArray[np.floating[Any]]:
+        """Covariance matrix of the coefficients, ``dispersion * (X'WX)^{-1}``.
+
+        ``W`` holds the final IRLS working weights and ``dispersion`` is the
+        value reported by ``.dispersion`` (1 for binomial and Poisson, the
+        Pearson estimate for Gaussian, Gamma and inverse Gaussian). Shape
+        (p, p), ordered as ``parameter_names``, and
+        ``standard_errors == sqrt(diag(vcov))``. Matches R's ``vcov(glm)``.
+
+        Raises ``SingularMatrixError`` for a rank-deficient fit (R would
+        return NA rows for the aliased coefficients) and ``ValidationError``
+        for a penalized (ridge) fit.
+        """
+        if self._vcov is None:
+            self._vcov = self._compute_vcov()
+        return self._vcov
+
+    def _compute_vcov(self) -> NDArray[np.floating[Any]]:
+        from pystatistics.regression._vcov import (
+            check_vcov_defined, vcov_from_gram, vcov_from_qr,
+        )
+        info = self._result.info
+        has_qr = info.get('R') is not None and info.get('pivot') is not None
+        check_vcov_defined(
+            penalized=bool(info.get('penalized')),
+            rank=self.rank if has_qr else None,
+            pivot=info.get('pivot'),
+            names=self.parameter_names,
+            model="GLM",
+        )
+        R = info.get('R')
+        pivot = info.get('pivot')
+        if R is not None and pivot is not None:
+            return vcov_from_qr(R, pivot, self.dispersion)
+        # GPU backends store X'WX in place of a QR factor.
+        XtWX = info.get('XtWX')
+        if XtWX is None:
+            from pystatistics.core.exceptions import NumericalError
+            raise NumericalError(
+                "vcov is not available: this fit carries neither a QR factor "
+                "nor X'WX."
+            )
+        return vcov_from_gram(XtWX, self.dispersion)
 
     @property
     def fitted_values(self) -> NDArray[np.floating[Any]]:
@@ -224,57 +278,33 @@ class GLMSolution(SolutionReprMixin):
 
     @property
     def standard_errors(self) -> NDArray[np.floating[Any]]:
-        """Standard errors of coefficients.
+        """Standard errors of the coefficients.
 
-        Computed as sqrt(dispersion * diag((X'WX)^{-1})) where W are
-        the final IRLS weights. Uses QR from the final iteration when
-        available (CPU). GPU path uses direct (X'WX)^{-1} inversion,
-        which is mathematically equivalent.
+        For a full-rank fit, exactly ``sqrt(diag(vcov))`` (see ``vcov``). For a
+        rank-deficient CPU fit the aliased coefficients get NaN and the
+        estimable ones their usual SE. NaN throughout for a penalized (ridge)
+        fit or a numerically singular ``X'WX``.
         """
         if self._standard_errors is not None:
             return self._standard_errors
 
         p = len(self.coefficients)
-
-        # A penalized (ridge) GLM is a biased estimator; the (X'WX)^{-1} standard
-        # errors are not valid for it, so we report NaN (shows as NA in summary)
-        # rather than misleading numbers.
-        if self._result.info.get('penalized'):
-            self._standard_errors = np.full(p, np.nan, dtype=np.float64)
+        info = self._result.info
+        if (self.rank < p and not info.get('penalized')
+                and info.get('R') is not None and info.get('pivot') is not None):
+            from pystatistics.regression._vcov import (
+                rank_deficient_standard_errors,
+            )
+            self._standard_errors = rank_deficient_standard_errors(
+                info['R'], info['pivot'], self.rank, self.dispersion,
+            )
             return self._standard_errors
 
-        disp = self.dispersion
-
-        pivot = self._result.info.get('pivot')
-        R = self._result.info.get('R')
-
-        if R is not None and pivot is not None:
-            from scipy.linalg import solve_triangular
-            pivot = np.array(pivot)
-            R_sq = R[:p, :p]
-            try:
-                R_inv = solve_triangular(R_sq, np.eye(p), lower=False)
-                XtWX_inv_diag = np.sum(R_inv ** 2, axis=1)
-                se_pivoted = np.sqrt(disp * XtWX_inv_diag)
-            except np.linalg.LinAlgError:
-                se_pivoted = np.full(p, np.nan, dtype=np.float64)
-
-            se = np.empty(p, dtype=np.float64)
-            se[pivot] = se_pivoted
-            self._standard_errors = se
-        else:
-            # NOT A FALLBACK: mathematically equivalent to QR path.
-            # GPU backends store X'WX directly instead of QR factors.
-            XtWX = self._result.info.get('XtWX')
-            if XtWX is not None:
-                try:
-                    XtWX_inv = np.linalg.inv(XtWX)
-                    self._standard_errors = np.sqrt(disp * np.diag(XtWX_inv))
-                except np.linalg.LinAlgError:
-                    self._standard_errors = np.full(p, np.nan, dtype=np.float64)
-            else:
-                self._standard_errors = np.full(p, np.nan, dtype=np.float64)
-
+        from pystatistics.core.exceptions import PyStatisticsError
+        try:
+            self._standard_errors = np.sqrt(np.diag(self.vcov))
+        except PyStatisticsError:
+            self._standard_errors = np.full(p, np.nan, dtype=np.float64)
         return self._standard_errors
 
     @property

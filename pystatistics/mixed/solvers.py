@@ -188,7 +188,7 @@ def lmm(
 
     # Compute Satterthwaite df and p-values
     with timer.section('satterthwaite'):
-        se = _compute_se(pls)
+        vcov, se = _compute_inference(pls, pls.sigma_sq)
 
         if compute_satterthwaite:
             df_satt = satterthwaite_df(theta_hat, ctx)
@@ -234,6 +234,7 @@ def lmm(
         fitted_values=pls.fitted,
         residuals=pls.residuals,
         theta=theta_hat,
+        vcov=vcov,
     )
 
     warn_list = []
@@ -463,7 +464,7 @@ def glmm(
     # covariance is the inverse of the p×p Schur complement of the penalized
     # system at the mode (the RX factor lme4 stores), carried on the mode result.
     with timer.section('inference'):
-        se = _compute_se_glmm(mode, p)
+        vcov, se = _compute_inference(mode, 1.0)
         z_vals = beta_hat / se
         p_vals = 2.0 * stats.norm.sf(np.abs(z_vals))
 
@@ -511,6 +512,7 @@ def glmm(
         residuals=design.y - mode.mu,
         theta=theta_hat,
         is_singular=is_singular,
+        vcov=vcov,
     )
 
     warn_list = []
@@ -631,6 +633,51 @@ def _extract_blups(b: np.ndarray, specs: list) -> dict[str, np.ndarray]:
     return result
 
 
+def _fixed_effect_vcov(RX: np.ndarray, scale: float) -> np.ndarray | None:
+    """Fixed-effect covariance ``scale × (RX·RXᵀ)⁻¹ = scale × RX⁻ᵀ RX⁻¹``.
+
+    ``RX`` is the lower Cholesky factor of the p×p Schur complement
+    ``X'V*⁻¹X`` returned by :func:`solve_pls` (see :func:`_compute_se`).
+    Returns None when ``RX`` is singular or the result is not finite and
+    positive on the diagonal (collinear fixed effects): there is no
+    covariance to report. Symmetrizing leaves the diagonal unchanged.
+    """
+    try:
+        RX_inv = np.linalg.inv(RX)
+    except np.linalg.LinAlgError:
+        return None
+    vcov = scale * (RX_inv.T @ RX_inv)
+    vcov = 0.5 * (vcov + vcov.T)
+    if not (np.all(np.isfinite(vcov)) and np.all(np.diag(vcov) > 0)):
+        return None
+    return vcov
+
+
+def _se_from_vcov(vcov: np.ndarray | None, RX: np.ndarray,
+                  scale: float) -> np.ndarray:
+    """SEs as ``sqrt(diag(vcov))``; a pseudo-inverse when ``vcov`` is None.
+
+    The pseudo-inverse keeps a fit with collinear fixed effects reporting
+    something in its summary, as before; ``vcov`` itself refuses that case.
+    """
+    if vcov is None:
+        vcov = scale * np.linalg.pinv(RX @ RX.T)
+        return np.sqrt(np.maximum(np.diag(vcov), 0.0))
+    return np.sqrt(np.diag(vcov))
+
+
+def _compute_inference(pls, scale: float) -> tuple[np.ndarray | None, np.ndarray]:
+    """``(vcov or None, se)`` for the fixed effects, from the Schur factor.
+
+    ``scale`` is σ² for an LMM and 1 for a GLMM, whose Laplace fixed-effect
+    covariance at the mode is the inverse of the same p×p Schur complement
+    (``RX`` from :func:`solve_pls`; Var(β̂) = (RX·RXᵀ)⁻¹, validated against
+    lme4::glmer — NOT ``RX⁻¹·RX⁻ᵀ``, which inverts RXᵀRX instead).
+    """
+    vcov = _fixed_effect_vcov(pls.RX, scale)
+    return vcov, _se_from_vcov(vcov, pls.RX, scale)
+
+
 def _compute_se(pls) -> np.ndarray:
     """Compute standard errors of fixed effects from the p×p Schur factor.
 
@@ -650,44 +697,7 @@ def _compute_se(pls) -> np.ndarray:
     the lower Cholesky of the Schur complement in each case (both come from
     :func:`solve_pls`), so Var(β̂) = (RX·RXᵀ)⁻¹ = RX⁻ᵀ RX⁻¹.
     """
-    try:
-        RX_inv = np.linalg.inv(pls.RX)
-        vcov = pls.sigma_sq * (RX_inv.T @ RX_inv)
-    except np.linalg.LinAlgError:
-        # Singular RX (collinear fixed effects): fall back to a
-        # pseudo-inverse of RX·RXᵀ = X'V*⁻¹X.
-        RtR = pls.RX @ pls.RX.T
-        vcov = pls.sigma_sq * np.linalg.pinv(RtR)
-
-    se = np.sqrt(np.maximum(np.diag(vcov), 0.0))
-    return se
-
-
-def _compute_se_glmm(pls, p: int) -> np.ndarray:
-    """Compute fixed-effect standard errors for GLMM (σ² = 1 by convention).
-
-    The Laplace fixed-effect covariance is the inverse of the p×p Schur
-    complement of the penalized system at the mode. ``pls.RX`` is the LOWER
-    Cholesky factor of that Schur complement S (so S = RX·RXᵀ), hence
-
-        Var(β̂) = S⁻¹ = (RX·RXᵀ)⁻¹ = RX⁻ᵀ RX⁻¹ = (RX⁻¹)ᵀ (RX⁻¹).
-
-    This is the SAME convention as the LMM :func:`_compute_se` (``pls`` comes
-    from the same :func:`solve_pls`). The previous ``RX⁻¹·RX⁻¹ᵀ`` form was
-    wrong: it inverts RXᵀRX instead of RX·RXᵀ, which agrees only when the
-    fixed-effect design is (weighted-)orthogonal and is badly wrong for
-    correlated predictors (validated against lme4::glmer).
-    """
-    try:
-        RX_inv = np.linalg.inv(pls.RX)
-        vcov = RX_inv.T @ RX_inv
-    except np.linalg.LinAlgError:
-        # Singular RX (collinear fixed effects): pseudo-inverse of RX·RXᵀ.
-        RtR = pls.RX @ pls.RX.T
-        vcov = np.linalg.pinv(RtR)
-
-    se = np.sqrt(np.maximum(np.diag(vcov), 0.0))
-    return se
+    return _compute_inference(pls, pls.sigma_sq)[1]
 
 
 def _compute_fit_stats(pls, theta, n, p, specs, reml):

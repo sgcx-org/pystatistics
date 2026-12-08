@@ -31,7 +31,9 @@ from pystatistics.survival._cox import (
     _partial_loglik,
     _score_and_information,
 )
-from pystatistics.survival._cox_newton import flag_infinite_coefs, solve_cox_newton
+from pystatistics.survival._cox_newton import (
+    flag_infinite_coefs, solve_cox_newton, usable_covariance,
+)
 
 
 @dataclass(frozen=True)
@@ -172,9 +174,11 @@ def cox_fit_stratified(
     beta = fit.beta
 
     infinite_coefs: tuple[int, ...] = ()
+    vcov = None
     try:
         var_matrix = np.linalg.inv(fit.information)
         se = np.sqrt(np.maximum(np.diag(var_matrix), 0.0))
+        vcov = usable_covariance(var_matrix)
         if fit.converged:
             infinite_coefs = flag_infinite_coefs(beta, fit.score, var_matrix, tol)
     except np.linalg.LinAlgError:
@@ -209,4 +213,5 @@ def cox_fit_stratified(
         conf_level=conf_level,
         n_strata=n_strata,
         infinite_coefs=infinite_coefs,
+        vcov=vcov,
     )

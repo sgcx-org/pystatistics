@@ -76,6 +76,9 @@ class CoxParams:
     infinite_coefs: tuple = ()   # indices of coefs flagged as possibly infinite
     robust: bool = False         # standard_errors are the sandwich estimator
     naive_standard_errors: Any = None  # model-based SE when robust (else None)
+    vcov: Any = None             # (p,p) covariance behind standard_errors;
+                                 # None when the information is singular
+    naive_vcov: Any = None       # model-based covariance when robust (else None)
 
 
 @dataclass(frozen=True)

@@ -80,6 +80,9 @@ class LMMParams:
     # Internal
     theta: NDArray                     # converged θ parameters
 
+    # Fixed-effect covariance σ²(X'V*⁻¹X)⁻¹ (p, p); None when singular.
+    vcov: NDArray | None = None
+
 
 @dataclass(frozen=True)
 class GLMMParams:
@@ -129,3 +132,6 @@ class GLMMParams:
     # Boundary (singular) fit diagnostic, matching lme4's isSingular. Defaults
     # to False so any legacy constructor stays valid; the solver always sets it.
     is_singular: bool = False
+
+    # Fixed-effect covariance (Laplace, at the mode) (p, p); None when singular.
+    vcov: NDArray | None = None

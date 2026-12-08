@@ -276,9 +276,8 @@ class Family(ABC):
         ``summary.glm`` convention, and the definitional estimate for the
         quasi-likelihood families); ``'deviance'`` → ``deviance / df_residual``.
         Only consulted when ``dispersion_is_fixed`` is False. The base default is
-        ``'deviance'`` to preserve each existing family's validated convention;
-        the quasi and inverse-Gaussian families override to ``'pearson'`` to
-        match R.
+        ``'deviance'`` (identical to Pearson for Gaussian); the Gamma, quasi and
+        inverse-Gaussian families override to ``'pearson'`` to match R.
         """
         return 'deviance'
 
@@ -570,11 +569,10 @@ class Gamma(Family):
 
         R's Gamma family evaluates the AIC log-likelihood at a dispersion of
         ``dev / sum(wt)`` — the MLE of the dispersion under the Gamma
-        distribution — NOT the moment estimate ``dev / df_residual`` that R
-        reports in ``summary.glm`` and that PyStatistics stores in
-        ``GLMParams.dispersion`` for standard errors. The two diverge whenever
-        ``rank > 0``, so the ``dispersion`` argument (which the solver derives
-        from ``df_residual``) must be ignored here and the AIC-specific
+        distribution — NOT the Pearson moment estimate ``X^2 / df_residual``
+        that R reports in ``summary.glm`` and that PyStatistics stores in
+        ``GLMParams.dispersion`` for standard errors. The two differ, so the
+        ``dispersion`` argument must be ignored here and the AIC-specific
         dispersion recomputed internally.
 
         R also counts the estimated dispersion/shape as a free parameter,
@@ -594,6 +592,12 @@ class Gamma(Family):
         # +2 for the estimated dispersion parameter (R's Gamma()$aic), +2*rank
         # for the regression coefficients (R's glm.fit).
         return -2.0 * ll + 2.0 + 2.0 * rank
+
+    @property
+    def dispersion_estimator(self) -> str:
+        # R's summary.glm (and hence vcov.glm, cooks.distance, rstandard) uses
+        # the Pearson estimate for Gamma, not deviance / df_residual.
+        return 'pearson'
 
     @property
     def dispersion_is_fixed(self) -> bool:

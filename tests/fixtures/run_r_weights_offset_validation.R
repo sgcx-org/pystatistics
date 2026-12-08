@@ -50,9 +50,11 @@ for (name in names(cases)) {
     df_resid <- n - rank
     # Fixed-dispersion families: binomial, poisson, and negative.binomial with
     # known theta (MASS::summary.negbin uses dispersion = 1). Gaussian/Gamma
-    # estimate the dispersion as dev/df.
+    # estimate the Pearson dispersion X^2 / df, as summary.glm does (for
+    # Gaussian this equals dev / df). X^2 is taken at the converged mu.
     fixed_disp <- cs$family %in% c("binomial", "poisson", "negative.binomial")
-    disp <- if (fixed_disp) 1.0 else dev / df_resid
+    pearson <- sum(w * (y - mu)^2 / fam$variance(mu))
+    disp <- if (fixed_disp) 1.0 else pearson / df_resid
 
     # Standard errors from the final-iteration QR (R's summary path).
     R <- qr.R(fit$qr)

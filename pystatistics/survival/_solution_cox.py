@@ -35,8 +35,16 @@ class CoxSolution(SolutionReprMixin):
     @property
     def coef(self) -> dict[str, float]:
         """Named coefficient mapping (like R's coef())."""
-        names = self._names or tuple(f"x{i}" for i in range(len(self.coefficients)))
-        return dict(zip(names, self.coefficients.tolist()))
+        return dict(zip(self.parameter_names, self.coefficients.tolist()))
+
+    @property
+    def parameter_names(self) -> tuple[str, ...]:
+        """Coefficient labels: the keys of ``coef``, and the row/column order
+        of ``vcov`` and ``standard_errors``. ``x{i}`` when no names were given.
+        """
+        if self._names:
+            return tuple(self._names)
+        return tuple(f"x{i}" for i in range(len(self.coefficients)))
 
     @property
     def hr(self) -> dict[str, float]:
@@ -109,6 +117,42 @@ class CoxSolution(SolutionReprMixin):
         ``standard_errors``."""
         naive = self._result.params.naive_standard_errors
         return naive if naive is not None else self.standard_errors
+
+    @property
+    def vcov(self):
+        """Covariance matrix of the coefficients, shape (p, p).
+
+        The inverse observed information of the partial likelihood — or, when
+        ``robust`` (or ``cluster=``), the Lin-Wei sandwich estimate — ordered
+        as ``parameter_names``, with ``standard_errors == sqrt(diag(vcov))``.
+        Matches R's ``vcov(coxph)``, which is likewise the robust covariance
+        for a robust fit (see ``naive_vcov`` for the model-based one).
+
+        Raises ``SingularMatrixError`` when there is no usable covariance: no
+        events, or a singular information matrix.
+        """
+        return self._checked(self._result.params.vcov)
+
+    @property
+    def naive_vcov(self):
+        """Model-based covariance (inverse information) when ``robust`` — else
+        the same as ``vcov``. R's ``coxph(...)$naive.var``."""
+        if not self.robust:
+            return self.vcov
+        return self._checked(self._result.params.naive_vcov)
+
+    def _checked(self, cov):
+        if cov is None:
+            from pystatistics.core.exceptions import SingularMatrixError
+            p = len(self.coefficients)
+            why = ("the fit has no events" if self.n_events == 0
+                   else "the information matrix is singular")
+            raise SingularMatrixError(
+                f"vcov is not defined: {why}. Check for covariates that are "
+                "constant or collinear within the risk sets.",
+                matrix_name="information", expected_rank=p,
+            )
+        return cov
 
     @property
     def conf_int(self):
