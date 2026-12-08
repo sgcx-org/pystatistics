@@ -19,7 +19,8 @@ from pystatistics.mice.methods._glm_prior import (
     slope_units,
 )
 from pystatistics.mice.methods._linreg import bayes_linreg_draw
-from pystatistics.mice.methods._ridge import column_sumsq_safe
+from pystatistics.mice.methods import _ridge
+from pystatistics.mice.methods._ridge import column_sumsq_safe, safe_sumsq
 from pystatistics.mice.methods.logreg import LogregMethod, _fit_logistic
 from pystatistics.mice.methods.norm import NormMethod
 from pystatistics.mice.methods.pmm import PMMMethod
@@ -125,6 +126,41 @@ class TestColumnSumsq:
     def test_rejects_non_2d(self):
         with pytest.raises(ValueError, match="2-D"):
             column_sumsq_safe(np.ones(3))
+
+    def test_safe_sumsq_matches_column_sumsq(self):
+        X = np.array([[1.0, 0.0, 2.0], [3.0, 0.0, 0.0]])
+        np.testing.assert_array_equal(safe_sumsq(np.diag(X.T @ X)),
+                                      column_sumsq_safe(X))
+
+    def test_safe_sumsq_floor_empty_and_shape(self):
+        np.testing.assert_array_equal(safe_sumsq(np.zeros(2), floor=0.5), [0.5, 0.5])
+        assert safe_sumsq(np.zeros(0)).shape == (0,)
+        with pytest.raises(ValueError, match="1-D"):
+            safe_sumsq(np.ones((2, 2)))
+
+
+class TestLinearDrawUsesGramDiagonal:
+    """The ridge scale ``d_c`` is ``diag(X'X)``, already formed by the draw.
+    8.2.0 recomputed it with a second pass over ``X`` (``column_sumsq_safe``),
+    which cost 25-41% of every draw and slowed the CPU backend 8-13%."""
+
+    def test_draw_does_not_recompute_column_sumsq(self, monkeypatch):
+        def boom(*a, **k):
+            raise AssertionError("column_sumsq_safe called on the draw hot path")
+
+        monkeypatch.setattr(_ridge, "column_sumsq_safe", boom)
+        X, y = _gaussian(n=200)
+        bayes_linreg_draw(y, X * _SCALES, np.random.default_rng(0))
+
+    def test_draw_matches_explicit_sumsq_reference(self):
+        X, y = _gaussian(n=300)
+        Xs = X * _SCALES
+        Xa = np.c_[np.ones(len(y)), Xs]
+        s = 1.0 / np.sqrt(column_sumsq_safe(Xa))
+        Gt = s[:, None] * (Xa.T @ Xa) * s[None, :] + 1e-5 * np.eye(Xa.shape[1])
+        ref = s * (np.linalg.inv(Gt) @ (s * (Xa.T @ y)))
+        b = bayes_linreg_draw(y, Xs, np.random.default_rng(0))
+        np.testing.assert_allclose(b.beta_hat, ref, rtol=1e-10)
 
 
 # ------------------------------------------------------------------ slope prior
@@ -236,3 +272,27 @@ class TestTorchMirrors:
             yt = torch.tensor(y, dtype=dtype)[None].repeat(2, 1)
             r = batched_bayes_linreg_draw(yt, Xt, torch.Generator().manual_seed(0))
             np.testing.assert_allclose(r.beta_hat[0].double().numpy(), ols, rtol=tol)
+
+    def test_safe_sumsq_t_matches_cpu(self):
+        import torch
+        from pystatistics.mice.backends._gpu_linreg import safe_sumsq_t
+
+        d = np.array([[4.0, 0.0, 2.0], [0.0, 0.0, 0.0]])
+        t = safe_sumsq_t(torch.tensor(d), floor=0.5).numpy()
+        np.testing.assert_array_equal(t[0], safe_sumsq(d[0]))
+        assert np.all(t[1] > 0.0)
+
+    def test_batched_linreg_zero_column_stays_finite(self):
+        import torch
+        from pystatistics.mice.backends._gpu_linreg import batched_bayes_linreg_draw
+
+        X, y = _gaussian(n=200)
+        X[:, -1] = 0.0
+        Xt = torch.tensor(X)[None].repeat(2, 1, 1)
+        yt = torch.tensor(y)[None].repeat(2, 1)
+        r = batched_bayes_linreg_draw(yt, Xt, torch.Generator().manual_seed(0))
+        assert torch.isfinite(r.beta_hat).all() and torch.isfinite(r.beta_draw).all()
+        cpu = bayes_linreg_draw(y, X, np.random.default_rng(0))
+        # The GPU Cholesky adds a 1e-8 relative jitter, hence rtol 1e-6.
+        np.testing.assert_allclose(r.beta_hat[0].numpy(), cpu.beta_hat,
+                                   rtol=1e-6, atol=1e-10)

@@ -111,16 +111,16 @@ def discrete_glm_compute_dtype(device, out_dtype):
     return out_dtype if device.type == "mps" else torch.float64
 
 
-def column_sumsq_safe_t(X, floor: float = 0.0):
-    """Batched column sums of squares ``d_c`` (m, k) of ``X`` (m, n, k), with
-    structurally-zero columns replaced by the per-chain mean — the torch mirror
-    of ``methods/_ridge.column_sumsq_safe``. ``floor`` bounds the fallback below
-    so an all-zero design still yields a strictly positive value."""
+def safe_sumsq_t(d, floor: float = 0.0):
+    """Batched column sums of squares ``d`` (m, k) with structurally-zero
+    entries replaced by the per-chain mean — the torch mirror of
+    ``methods/_ridge.safe_sumsq``. Pass ``diagonal(X'X)`` when the Gram is
+    already formed: recomputing ``d`` from ``X`` is a full extra pass over the
+    (m, n, k) batch on the draw hot path."""
     import torch
 
-    d = (X * X).sum(dim=1)                                          # (m, k)
     fallback = d.mean(dim=1, keepdim=True).clamp_min(
-        max(floor, torch.finfo(X.dtype).tiny)
+        max(floor, torch.finfo(d.dtype).tiny)
     )
     return torch.where(d > 0, d, fallback)
 
@@ -157,7 +157,8 @@ def batched_bayes_linreg_draw(
     XtX = Xt @ Xa                                    # (m, q+1, q+1)
 
     # Equilibrate: s_c = d_c^{-1/2}, Gt = S X'X S + rho I (see module doc).
-    s = torch.rsqrt(column_sumsq_safe_t(Xa))         # (m, q+1)
+    # d_c = (X'X)_cc, read off the Gram already formed (no extra pass over X).
+    s = torch.rsqrt(safe_sumsq_t(torch.diagonal(XtX, dim1=1, dim2=2)))  # (m, q+1)
     eye = torch.eye(n_params, dtype=dtype, device=device)
     G = s[:, :, None] * XtX * s[:, None, :] + ridge * eye  # equilibrated ridged Gram
 

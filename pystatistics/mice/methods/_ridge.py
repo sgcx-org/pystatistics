@@ -34,8 +34,38 @@ import numpy as np
 DEFAULT_RIDGE = 1e-5
 
 
+def safe_sumsq(d: np.ndarray, floor: float = 0.0) -> np.ndarray:
+    """Replace structurally-zero entries of the column sums of squares ``d``.
+
+    ``d`` is ``diag(X'X)``. Callers that have already formed ``X'X`` pass its
+    diagonal here instead of recomputing it from ``X``: that recomputation is a
+    full extra pass over the ``n x k`` design and, on the per-column draw hot
+    path, costs more than the ``X'X`` product itself.
+
+    Parameters
+    ----------
+    d : (k,) array
+        Column sums of squares (non-negative).
+    floor : float
+        Lower bound applied to the fallback value, so an all-zero design still
+        yields a strictly positive penalty.
+
+    Returns
+    -------
+    (k,) array; zero entries replaced by ``max(mean(d), floor)``.
+    """
+    d = np.asarray(d, dtype=np.float64)
+    if d.ndim != 1:
+        raise ValueError(f"d must be 1-D, got shape {d.shape}")
+    if d.size == 0:
+        return d.copy()
+    fallback = max(float(np.mean(d)), floor)
+    return np.where(d > 0.0, d, fallback)
+
+
 def column_sumsq_safe(X: np.ndarray, floor: float = 0.0) -> np.ndarray:
-    """Column sums of squares ``d_c``, with zero columns replaced by the mean.
+    """Column sums of squares ``d_c`` of ``X``, with zero columns replaced by
+    the mean (see :func:`safe_sumsq`).
 
     Parameters
     ----------
@@ -53,8 +83,4 @@ def column_sumsq_safe(X: np.ndarray, floor: float = 0.0) -> np.ndarray:
     X = np.asarray(X, dtype=np.float64)
     if X.ndim != 2:
         raise ValueError(f"X must be 2-D, got shape {X.shape}")
-    d = np.sum(X * X, axis=0)
-    if d.size == 0:
-        return d
-    fallback = max(float(np.mean(d)), floor)
-    return np.where(d > 0.0, d, fallback)
+    return safe_sumsq(np.sum(X * X, axis=0), floor)
