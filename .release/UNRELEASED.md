@@ -51,3 +51,36 @@
     agreement with the true classes (its fixture's missing rows are all class
     0, so the observed marginal was the wrong target); the polr GPU-vs-CPU
     tests compare against the same penalised CPU objective.
+
+- Re-validated against R `mice` 3.19.0 on scale-heterogeneous mixed data
+  (150 replicates, n=600, predictors on scales 1e3 / 0.1 / 1, a binary, a
+  3-class nominal and a 4-level ordinal each 30% MCAR; m=10, maxit=10; pooled
+  logistic regression of the binary on the predictors). 95% coverage of the
+  slopes: R 0.93/0.96/0.94; this release 0.93/0.95/0.94 on CPU and
+  0.91/0.95/0.93 on MPS; 8.1.0 0.82/0.19/0.76 (the 0.1-scale slope biased
+  34% toward zero). Imputation accuracy against the held-out truth: nominal
+  R 0.474, now 0.469 (8.1.0: 0.383); ordinal R 0.407, now 0.405 (8.1.0:
+  0.348). At scale 1e-3 R itself drops the predictor from every model as
+  near-constant (logged event), so R is no reference there.
+
+### Added — `PYSTATISTICS_MICE_NAIVE` ablation switches (target 8.2.0)
+
+For benchmarking the GPU MICE backend's Apple-silicon workarounds (the gpu-mice
+paper's MPS before/after table). `PYSTATISTICS_MICE_NAIVE` is a comma-separated
+list of switches, each turning one workaround off; unset means the optimized
+default, `all` turns all three off, and an unknown name raises `ValueError`.
+Documented in `mice/backends/_naive.py`; not a public API.
+
+- `tri_solve`: apply Cholesky-factor inverses with `torch.linalg.solve_triangular`
+  on MPS instead of the matmul-series inverse (`_gpu_spd.py`, `_gpu_linreg.py`).
+- `searchsorted`: native `torch.searchsorted` for the PMM donor rank on MPS
+  instead of the merge rank (`_gpu_methods._insertion_rank`). On heavily tied
+  data this seeds the donor windows differently, so the imputations change,
+  not only the run time.
+- `sync`: a host check after every batched Cholesky attempt in the norm/pmm
+  draw and the polyreg fit (`_gpu_linreg._cholesky_ridged`), instead of relying
+  on the end-of-sweep non-finite guard alone. Factors and imputations are
+  unchanged; applies on any GPU.
+- Tests: `tests/mice/test_naive_switches.py` (parsing; factor identity under
+  `sync` on CPU and MPS; `tri_solve` bypasses the series inverse; `searchsorted`
+  equals native; end-to-end runs per switch).
