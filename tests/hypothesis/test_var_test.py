@@ -157,7 +157,7 @@ class TestVarTestEdgeCases:
     def test_summary(self):
         """summary() produces readable output."""
         result = var_test([1, 2, 3, 4, 5], [6, 7, 8, 9, 10])
-        s = result.summary()
+        s = str(result.summary())
         assert "F test" in s
         assert "p-value" in s
 

@@ -133,6 +133,18 @@ class ConvergenceError(PyStatisticsError):
         self.threshold = threshold
 
 
+class ConvergenceWarning(UserWarning):
+    """
+    An iterative fit returned a result that did not converge.
+
+    Emitted (via ``warnings.warn``) when a fit is returned rather than raised
+    although its convergence test failed, so the non-convergence is visible
+    to a caller who never inspects the result's ``converged`` flag. Filter it
+    with ``warnings.simplefilter('error', ConvergenceWarning)`` to turn it into
+    an exception.
+    """
+
+
 class NotImplementedFeatureError(PyStatisticsError, NotImplementedError):
     """
     A valid request targets a feature that is recognized but not yet implemented.

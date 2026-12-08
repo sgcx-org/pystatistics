@@ -30,6 +30,8 @@ def mlest(
     regularize: bool = True,
     force: bool = False,
     collinearity_tol: float | None = None,
+    names=None,
+    conf_level: float = 0.95,
     verbose: bool = False,
 ) -> MVNSolution:
     """
@@ -43,7 +45,8 @@ def mlest(
     Parameters
     ----------
     data_or_design : array-like or MVNDesign
-        Data matrix with NaN for missing values, or MVNDesign object.
+        Data matrix with NaN for missing values, or MVNDesign object. A
+        pandas DataFrame's column labels become the variable names.
     method : str
         Estimation method:
 
@@ -84,7 +87,17 @@ def mlest(
         solvers (BFGS, L-BFGS-B); derivative-free solvers ignore it.
     max_iter : int or None
         Maximum iterations. If None, uses algorithm-appropriate default:
-        direct = 100, em = 1000.
+        direct = 500, em = 1000. (Up to 7.0.0 the direct default was 100,
+        R's ``nlm`` default, which small, heavily incomplete problems such as
+        the ``missvals`` data can exhaust before reaching the optimum.)
+
+        The iterative methods ('direct', 'em') fit the model to columns
+        centered at their observed means and scaled by their observed standard
+        deviations, then map the estimates and log-likelihood back to the
+        original units. The estimate is unchanged (the model is closed under
+        rescaling of the variables); the optimization is far better
+        conditioned when columns differ in scale, and the convergence
+        tolerances become scale-free. ``info['standardized']`` records this.
     regularize : bool
         EM only (ignored by 'direct' and 'monotone'). When True (default),
         a numerically near-indefinite EM covariance iterate is restored to
@@ -100,12 +113,25 @@ def mlest(
         Full-rank detection threshold on the fitted correlation matrix's
         minimum eigenvalue. If None, uses the calibrated default (1e-5).
         Smaller values make the collinearity check more permissive.
+    names : sequence of str or None
+        Variable names, one per column, for array input. A DataFrame's column
+        labels are used automatically (passing different ``names`` raises).
+        Without names, variables are labelled ``x0, x1, ...``.
+    conf_level : float
+        Confidence level of the solution's ``*conf_int`` accessors, in (0, 1).
     verbose : bool
         Print progress information.
 
     Returns
     -------
     MVNSolution
+
+    Warns
+    -----
+    ConvergenceWarning
+        When the fit did not converge (iteration cap reached, or the
+        optimizer stopped short of a stationary point). The result is still
+        returned, with ``converged=False`` and the reason in ``.warnings``.
 
     Examples
     --------
@@ -139,6 +165,9 @@ def mlest(
             f"method='direct'/'em' for GPU execution."
         )
 
+    if not (isinstance(conf_level, (int, float)) and 0.0 < conf_level < 1.0):
+        raise ValidationError(f"conf_level must be in (0, 1), got {conf_level!r}")
+
     # Unspecified backend → CPU. GPU is never the default; callers must opt in
     # explicitly or request 'auto'.
     if backend is None:
@@ -146,9 +175,15 @@ def mlest(
 
     # Get or build Design
     if isinstance(data_or_design, MVNDesign):
+        if names is not None:
+            raise ValidationError(
+                "names= applies to array or DataFrame input; an MVNDesign "
+                "already carries its names (build it with "
+                "MVNDesign.from_array(data, names=...))."
+            )
         design = data_or_design
     else:
-        design = MVNDesign.from_array(data_or_design)
+        design = MVNDesign.from_array(data_or_design, names=names)
 
     if verbose:
         print(f"MVN MLE: {design.n} observations, {design.p} variables, "
@@ -174,10 +209,19 @@ def mlest(
         ) if w is not None
     ]
 
-    if method == 'em':
-        result = _solve_em(design, backend, tol, max_iter, regularize, verbose)
-    elif method == 'direct':
-        result = _solve_direct(design, backend, solver, tol, max_iter, verbose)
+    if method in ('em', 'direct'):
+        from pystatistics.mvnmle._standardize import (
+            column_scaling,
+            standardize_design,
+            unstandardize_result,
+        )
+        scaling = column_scaling(design.data)
+        z_design = standardize_design(design, scaling)
+        if method == 'em':
+            result = _solve_em(z_design, backend, tol, max_iter, regularize, verbose)
+        else:
+            result = _solve_direct(z_design, backend, solver, tol, max_iter, verbose)
+        result = unstandardize_result(result, scaling)
     elif method == 'monotone':
         result = _solve_monotone(design, verbose)
     else:
@@ -203,12 +247,23 @@ def mlest(
             warnings=result.warnings + tuple(input_warnings),
         )
 
+    if not result.params.converged:
+        from pystatistics.core.exceptions import ConvergenceWarning
+        reasons = "; ".join(w.rstrip(". ") for w in result.warnings) or "no reason reported"
+        warnings.warn(
+            f"mlest(method={method!r}) did not converge after "
+            f"{result.params.n_iter} iterations: {reasons}. The returned "
+            f"estimates are not a verified optimum (converged=False).",
+            ConvergenceWarning,
+            stacklevel=2,
+        )
+
     if verbose:
         print(f"Converged: {result.params.converged} "
               f"(iterations: {result.params.n_iter}, "
               f"loglik: {result.params.loglik:.6f})")
 
-    return MVNSolution(_result=result, _design=design)
+    return MVNSolution(_result=result, _design=design, _conf_level=float(conf_level))
 
 
 def _guard_degeneracy(result, *, force, tol):
@@ -303,7 +358,7 @@ def _solve_direct(design, backend, solver, tol, max_iter, verbose):
     ``solver``, when given, is the scipy optimizer method for the resolved
     (device, precision) backend.
     """
-    effective_max_iter = max_iter if max_iter is not None else 100
+    effective_max_iter = max_iter if max_iter is not None else 500
 
     backend_impl = _get_backend(backend, verbose=verbose)
     scipy_method = solver

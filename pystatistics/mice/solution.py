@@ -16,6 +16,7 @@ from numpy.typing import NDArray
 
 from pystatistics.core.exceptions import ValidationError
 from pystatistics.core.result import Result, SolutionReprMixin
+from pystatistics.core.summary import Summary
 
 if TYPE_CHECKING:
     from pystatistics.mice.design import MICEDesign
@@ -122,31 +123,10 @@ class MICESolution(SolutionReprMixin):
     def warnings(self) -> tuple[str, ...]:
         return self._result.warnings
 
-    def summary(self) -> str:
-        """Human-readable summary."""
-        names = self._design.col_names
-        lines = [
-            "MICE: Multiple Imputation by Chained Equations",
-            "=" * 60,
-            f"Observations: {self._design.n}",
-            f"Variables: {self._design.p}",
-            f"Missing rate: {self._design.missing_rate:.1%}",
-            f"Imputations: {self.n_imputations}",
-            f"Iterations: {self.max_iter}",
-            f"Backend: {self.backend_name}",
-            "",
-            "Imputed columns (method):",
-            "-" * 60,
-        ]
-        for j in self.incomplete_columns:
-            n_mis = int(np.count_nonzero(self._design.missing_mask[:, j]))
-            lines.append(
-                f"  {names[j]}: {n_mis} missing, method={self._design.method_for(j)!r}"
-            )
-        lines.append("-" * 60)
-        if self.timing:
-            lines.append(f"Time: {self.timing.get('total_seconds', 0):.4f}s")
-        return "\n".join(lines)
+    def summary(self) -> Summary:
+        """Human-readable summary (see ``pystatistics.mice._summary``)."""
+        from pystatistics.mice._summary import mice_summary
+        return mice_summary(self)
 
     def __repr__(self) -> str:
         return (

@@ -287,7 +287,7 @@ class TestCISummary:
         data = np.arange(1.0, 11.0)
         result = boot(data, mean_stat, n_resamples=100, seed=42)
         ci_result = boot_ci(result, ci_type="percentile")
-        s = ci_result.summary()
+        s = str(ci_result.summary())
 
         assert "percentile" in s
         assert "CI" in s

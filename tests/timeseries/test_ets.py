@@ -364,7 +364,7 @@ class TestForecast:
     def test_summary_string(self, constant_series):
         result = ets(constant_series, model="ANN")
         fc = forecast_ets(result, n_ahead=3)
-        s = fc.summary()
+        s = str(fc.summary())
         assert "ETS(A,N,N)" in s
         assert "Forecast" in s
 
@@ -414,7 +414,7 @@ class TestFitQuality:
 
     def test_result_summary_string(self, linear_series):
         result = ets(linear_series, model="AAN")
-        s = result.summary()
+        s = str(result.summary())
         assert "ETS(A,A,N)" in s
         assert "alpha" in s
         assert "beta" in s

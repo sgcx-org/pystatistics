@@ -14,6 +14,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pystatistics.core.result import Result, SolutionReprMixin
+from pystatistics.core.summary import Summary
 from pystatistics.montecarlo._common import BootParams, PermutationParams
 
 if TYPE_CHECKING:
@@ -103,63 +104,10 @@ class BootstrapSolution(SolutionReprMixin):
 
     # --- Display ---
 
-    def summary(self) -> str:
-        """
-        R-style print.boot output.
-
-        Produces:
-            ORDINARY NONPARAMETRIC BOOTSTRAP
-
-            Bootstrap Statistics :
-                original       bias    std. error
-            t1*  5.12345    0.01234     0.56789
-            t2*  3.45678   -0.00567     0.34567
-        """
-        lines = []
-
-        # Title
-        method_name = {
-            "ordinary": "ORDINARY NONPARAMETRIC BOOTSTRAP",
-            "balanced": "BALANCED BOOTSTRAP",
-            "parametric": "PARAMETRIC BOOTSTRAP",
-        }.get(self.method, "BOOTSTRAP")
-        lines.append(f"\n{method_name}\n")
-
-        # Call info
-        lines.append(
-            f"Call: boot(data, statistic, n_resamples={self.n_resamples}, "
-            f"method=\"{self.method}\")"
-        )
-        lines.append("")
-
-        # Statistics table
-        lines.append("Bootstrap Statistics :")
-
-        k = len(self.t0)
-        header = f"{'':>8s} {'original':>14s} {'bias':>14s} {'std. error':>14s}"
-        lines.append(header)
-
-        for i in range(k):
-            label = f"t{i+1}*"
-            lines.append(
-                f"{label:>8s} {self.t0[i]:14.5f} {self.bias[i]:14.5f} "
-                f"{self.standard_errors[i]:14.5f}"
-            )
-
-        # CI if available
-        if self.conf_int is not None:
-            lines.append("")
-            conf_pct = int((self.conf_level or 0.95) * 100)
-            for ci_type, ci_vals in self.conf_int.items():
-                lines.append(f"{conf_pct}% {ci_type} CI:")
-                for i in range(k):
-                    label = f"t{i+1}*"
-                    lines.append(
-                        f"  {label}: ({ci_vals[i, 0]:.5f}, "
-                        f"{ci_vals[i, 1]:.5f})"
-                    )
-
-        return "\n".join(lines)
+    def summary(self) -> Summary:
+        """R-style print.boot output."""
+        from pystatistics.montecarlo._summary import bootstrap_summary
+        return bootstrap_summary(self)
 
     def __repr__(self) -> str:
         k = len(self.t0)
@@ -226,17 +174,10 @@ class PermutationSolution(SolutionReprMixin):
 
     # --- Display ---
 
-    def summary(self) -> str:
+    def summary(self) -> Summary:
         """Permutation test summary."""
-        lines = [
-            "\nPERMUTATION TEST",
-            "",
-            f"Number of permutations: {self.n_resamples}",
-            f"Observed statistic: {self.observed_stat:.6g}",
-            f"p-value ({self.alternative}): {self.p_value:.4g}",
-            "",
-        ]
-        return "\n".join(lines)
+        from pystatistics.montecarlo._summary import permutation_summary
+        return permutation_summary(self)
 
     def __repr__(self) -> str:
         return (

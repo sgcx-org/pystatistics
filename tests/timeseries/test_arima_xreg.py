@@ -204,7 +204,7 @@ def test_auto_arima_allowdrift_false_disables():
 # ---------------------------------------------------------------------------
 
 def test_summary_includes_regression_coefs(fits):
-    text = fits["A"].summary()
+    text = str(fits["A"].summary())
     for name in ("ar1", "intercept", "xreg1", "xreg2"):
         assert name in text
 

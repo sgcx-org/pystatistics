@@ -12,6 +12,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pystatistics.core.result import Result, SolutionReprMixin
+from pystatistics.core.summary import Summary
 from pystatistics.hypothesis._common import HTestParams
 
 if TYPE_CHECKING:
@@ -137,11 +138,12 @@ class HTestSolution(SolutionReprMixin):
 
     # --- Formatting ---
 
-    def summary(self) -> str:
+    def summary(self) -> Summary:
         """
         Format as R's print.htest output.
 
-        Produces output like::
+        Returns a :class:`~pystatistics.core.summary.Summary`; printing it
+        gives output like::
 
             Welch Two Sample t-test
 
@@ -154,63 +156,8 @@ class HTestSolution(SolutionReprMixin):
             mean of x mean of y
              5.123456  2.789012
         """
-        p = self._result.params
-        lines = []
-
-        # Method title (centered-ish, like R)
-        lines.append(f"\t{p.method}")
-        lines.append("")
-
-        # Data line
-        lines.append(f"data:  {p.data_name}")
-
-        # Statistic line: "t = 2.2345, df = 17.43, p-value = 0.03891"
-        parts = []
-        if p.statistic is not None:
-            parts.append(f"{p.statistic_name} = {p.statistic:.5g}")
-        if p.parameter is not None:
-            for name, val in p.parameter.items():
-                parts.append(f"{name} = {val:.5g}")
-        parts.append(f"p-value = {_format_pvalue(p.p_value)}")
-        lines.append(", ".join(parts))
-
-        # Alternative hypothesis
-        if p.null_value is not None and p.null_value:
-            nv_name = next(iter(p.null_value.keys()))
-            nv_val = next(iter(p.null_value.values()))
-            if p.alternative == "two-sided":
-                lines.append(
-                    f"alternative hypothesis: true {nv_name} "
-                    f"is not equal to {nv_val:g}"
-                )
-            elif p.alternative == "less":
-                lines.append(
-                    f"alternative hypothesis: true {nv_name} "
-                    f"is less than {nv_val:g}"
-                )
-            elif p.alternative == "greater":
-                lines.append(
-                    f"alternative hypothesis: true {nv_name} "
-                    f"is greater than {nv_val:g}"
-                )
-
-        # Confidence interval
-        if p.conf_int is not None:
-            pct = int(p.conf_level * 100)
-            lines.append(f"{pct} percent confidence interval:")
-            lo, hi = p.conf_int
-            lines.append(f" {_format_number(lo)}  {_format_number(hi)}")
-
-        # Estimates
-        if p.estimate is not None:
-            lines.append("sample estimates:")
-            names = list(p.estimate.keys())
-            vals = list(p.estimate.values())
-            lines.append(" ".join(f"{n:>14s}" for n in names))
-            lines.append(" ".join(f"{v:14.7g}" for v in vals))
-
-        lines.append("")
-        return "\n".join(lines)
+        from pystatistics.hypothesis._summary import htest_summary
+        return htest_summary(self)
 
     def __repr__(self) -> str:
         p = self._result.params
@@ -222,18 +169,3 @@ class HTestSolution(SolutionReprMixin):
             f"p_value={p.p_value:.4g})"
         )
 
-
-def _format_pvalue(p: float) -> str:
-    """Format p-value like R does."""
-    if p < 2.2e-16:
-        return "< 2.2e-16"
-    if p < 0.001:
-        return f"{p:.4e}"
-    return f"{p:.4g}"
-
-
-def _format_number(x: float) -> str:
-    """Format a number, handling infinity."""
-    if np.isinf(x):
-        return "-Inf" if x < 0 else "Inf"
-    return f"{x:.7g}"

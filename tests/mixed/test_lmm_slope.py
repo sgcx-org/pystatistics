@@ -98,6 +98,6 @@ class TestLMMRandomSlope:
             random_effects={'subject': ['1', 'days']},
             random_data={'days': d['days']},
         )
-        s = result.summary()
+        s = str(result.summary())
         assert 'days' in s
         assert '(Intercept)' in s

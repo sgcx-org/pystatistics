@@ -32,6 +32,7 @@ from pystatistics.core.compute.backend import (
 )
 from pystatistics.core.exceptions import ConvergenceError, ValidationError
 from pystatistics.core.result import Result, SolutionReprMixin
+from pystatistics.core.summary import Summary
 from pystatistics.timeseries._arima_batch_contract import (
     enforce_batch_failure_contract,
     nonstationary_rows,
@@ -176,42 +177,13 @@ class ARMABatchSolution(SolutionReprMixin):
     def warnings(self) -> tuple[str, ...]:
         return self._result.warnings
 
-    def summary(self) -> str:
-        """Compact summary of a batched ARMA fit across the K series."""
-        p, d, q = self.order
-        n_conv = int(np.sum(self.converged))
-        n_failed = int(np.sum(np.isnan(self.sigma2)))
-        lines = [
-            f"Batched ARIMA({p},{d},{q}) — {self.n_series} series",
-            "=" * 56,
-            f"Fitter: {self.method}",
-            f"Observations per series (after differencing): {self.n_used}",
-            f"Converged: {n_conv}/{self.n_series}",
-        ]
-        if n_failed > 0:
-            lines.append(
-                f"Failed: {n_failed}/{self.n_series} (estimates NaN)"
-            )
-        # nan-aware aggregation: failed rows are NaN by contract and
-        # must not blank the whole summary. A partial-failure solution
-        # always has >= 1 finite row (all-failed raises instead).
-        lines += [
-            "",
-            f"sigma^2  mean={float(np.nanmean(self.sigma2)):.4g}  "
-            f"min={float(np.nanmin(self.sigma2)):.4g}  "
-            f"max={float(np.nanmax(self.sigma2)):.4g}",
-        ]
-        if p > 0:
-            lines.append(
-                f"AR[1]    mean={float(np.nanmean(self.ar[:, 0])):.4f}  "
-                f"(across series)"
-            )
-        if q > 0:
-            lines.append(
-                f"MA[1]    mean={float(np.nanmean(self.ma[:, 0])):.4f}  "
-                f"(across series)"
-            )
-        return "\n".join(lines)
+    def summary(self) -> Summary:
+        """Compact summary of a batched ARMA fit across the K series.
+
+        See :mod:`pystatistics.timeseries._summary` for the tables.
+        """
+        from pystatistics.timeseries._summary import arima_batch_summary
+        return arima_batch_summary(self)
 
 
 def _yule_walker_batch(Y_centered: NDArray, p: int) -> NDArray:

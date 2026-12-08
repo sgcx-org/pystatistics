@@ -12,6 +12,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pystatistics.core.result import Result, SolutionReprMixin
+from pystatistics.core.summary import Summary
 
 if TYPE_CHECKING:
     from pystatistics.descriptive.design import DescriptiveDesign
@@ -181,54 +182,10 @@ class DescriptiveSolution(SolutionReprMixin):
     def warnings(self) -> tuple[str, ...]:
         return self._result.warnings
 
-    def summary(self) -> str:
+    def summary(self) -> Summary:
         """R-style summary output."""
-        lines = []
-
-        if self.summary_table is not None:
-            table = self.summary_table
-            p = table.shape[1]
-            cols = self.columns or tuple(f"V{i+1}" for i in range(p))
-            row_labels = ["Min.", "1st Qu.", "Median", "Mean", "3rd Qu.", "Max."]
-
-            # Column widths
-            col_widths = []
-            for j in range(p):
-                width = max(
-                    len(cols[j]),
-                    max(len(f"{table[i, j]:.6f}") for i in range(6))
-                )
-                col_widths.append(width)
-
-            label_width = max(len(lbl) for lbl in row_labels)
-
-            # Header
-            header = " " * (label_width + 2)
-            header += "  ".join(c.rjust(w) for c, w in zip(cols, col_widths))
-            lines.append(header)
-
-            # Rows
-            for i, label in enumerate(row_labels):
-                row = label.ljust(label_width) + "  "
-                row += "  ".join(
-                    f"{table[i, j]:.6f}".rjust(w) for j, w in enumerate(col_widths)
-                )
-                lines.append(row)
-        elif self.mean is not None:
-            p = len(self.mean)
-            cols = self.columns or tuple(f"V{i+1}" for i in range(p))
-            lines.append("Descriptive Statistics:")
-            for j, col in enumerate(cols):
-                parts = [f"  {col}:"]
-                if self.mean is not None:
-                    parts.append(f"mean={self.mean[j]:.6f}")
-                if self.sd is not None:
-                    parts.append(f"sd={self.sd[j]:.6f}")
-                if self.variance is not None:
-                    parts.append(f"var={self.variance[j]:.6f}")
-                lines.append(", ".join(parts))
-
-        return "\n".join(lines)
+        from pystatistics.descriptive._summary import descriptive_summary
+        return descriptive_summary(self)
 
     def __repr__(self) -> str:
         p = self._design.p

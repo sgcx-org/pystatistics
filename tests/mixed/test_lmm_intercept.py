@@ -122,7 +122,7 @@ class TestLMMRandomIntercept:
         d = random_intercept_simple
         result = lmm(d['y'], d['X'], groups={'group': d['group']})
 
-        s = result.summary()
+        s = str(result.summary())
         assert isinstance(s, str)
         assert len(s) > 100
         assert 'Random effects:' in s

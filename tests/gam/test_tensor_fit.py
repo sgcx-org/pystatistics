@@ -110,7 +110,7 @@ class TestTensorReporting:
     def test_summary_renders(self, tensor_data):
         sol = gam(tensor_data["_y"], smooths=[te("x", "z")],
                   smooth_data=tensor_data["_np"])
-        text = sol.summary()
+        text = str(sol.summary())
         assert "te(x,z)" in text
 
 

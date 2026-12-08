@@ -16,6 +16,7 @@ from numpy.typing import NDArray
 from scipy.stats import norm
 
 from pystatistics.core.result import Result, SolutionReprMixin
+from pystatistics.core.summary import Summary
 from pystatistics.core.exceptions import ValidationError
 from pystatistics.core.validation import check_array, check_2d, check_finite
 from pystatistics.ordinal._common import OrdinalParams
@@ -325,66 +326,20 @@ class OrdinalSolution(SolutionReprMixin):
 
     # -- Summary ---------------------------------------------------------------
 
-    def summary(self) -> str:
+    def summary(self) -> Summary:
         """
         Format results as R's summary.polr output.
 
-        Produces a table of coefficients with values, standard errors,
-        and z-values, followed by a table of intercepts (thresholds),
-        and model fit statistics.
+        The report shows a table of coefficients with values, standard
+        errors, and z-values, followed by a table of intercepts
+        (thresholds), and model fit statistics.
 
         Returns:
-            Formatted string matching R's print.summary.polr style.
+            A :class:`~pystatistics.core.summary.Summary`; see
+            :mod:`pystatistics.ordinal._summary` for its tables.
         """
-        p = self._result.params
-        n_thresh = p.n_levels - 1
-        se_beta = self.standard_errors
-        z_beta = self.z_values
-        se_thresh = self.threshold_standard_errors
-        z_thresh = self.threshold_z_values
-
-        lines: list[str] = []
-
-        # Coefficients table
-        lines.append("Coefficients:")
-
-        # Compute column widths for alignment
-        coef_rows = []
-        for i, name in enumerate(self._names):
-            coef_rows.append((
-                name,
-                p.coefficients[i],
-                se_beta[i],
-                z_beta[i],
-            ))
-
-        if coef_rows:
-            lines.append(_format_coef_table(coef_rows))
-
-        lines.append("")
-
-        # Intercepts (thresholds) table
-        lines.append("Intercepts:")
-        thresh_labels = _threshold_labels(self._level_names)
-        thresh_rows = []
-        for j in range(n_thresh):
-            thresh_rows.append((
-                thresh_labels[j],
-                p.thresholds[j],
-                se_thresh[j],
-                z_thresh[j],
-            ))
-
-        if thresh_rows:
-            lines.append(_format_coef_table(thresh_rows))
-
-        lines.append("")
-
-        # Model fit
-        lines.append(f"Residual Deviance: {p.deviance:.2f}")
-        lines.append(f"AIC: {p.aic:.2f}")
-
-        return "\n".join(lines)
+        from pystatistics.ordinal._summary import build_summary
+        return build_summary(self)
 
     def __repr__(self) -> str:
         """Compact string representation."""
@@ -412,52 +367,3 @@ def _threshold_labels(level_names: list[str]) -> list[str]:
     for j in range(len(level_names) - 1):
         labels.append(f"{level_names[j]}|{level_names[j + 1]}")
     return labels
-
-
-def _format_coef_table(
-    rows: list[tuple[str, float, float, float]],
-) -> str:
-    """
-    Format a coefficient table with aligned columns.
-
-    Args:
-        rows: List of (name, value, std_error, z_value) tuples.
-
-    Returns:
-        Formatted table string with header and aligned columns.
-    """
-    header = ("", "Value", "Std. Error", "z value")
-    col_widths = [len(h) for h in header]
-
-    # Format numbers
-    formatted = []
-    for name, val, se, z in rows:
-        val_s = f"{val:.4f}"
-        se_s = f"{se:.4f}"
-        z_s = f"{z:.4f}"
-        formatted.append((name, val_s, se_s, z_s))
-        col_widths[0] = max(col_widths[0], len(name))
-        col_widths[1] = max(col_widths[1], len(val_s))
-        col_widths[2] = max(col_widths[2], len(se_s))
-        col_widths[3] = max(col_widths[3], len(z_s))
-
-    # Build header line
-    line_parts = [
-        header[0].rjust(col_widths[0]),
-        header[1].rjust(col_widths[1]),
-        header[2].rjust(col_widths[2]),
-        header[3].rjust(col_widths[3]),
-    ]
-    lines = ["  ".join(line_parts)]
-
-    # Build data lines
-    for name, val_s, se_s, z_s in formatted:
-        parts = [
-            name.ljust(col_widths[0]),
-            val_s.rjust(col_widths[1]),
-            se_s.rjust(col_widths[2]),
-            z_s.rjust(col_widths[3]),
-        ]
-        lines.append("  ".join(parts))
-
-    return "\n".join(lines)

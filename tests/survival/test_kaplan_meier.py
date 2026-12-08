@@ -425,7 +425,7 @@ class TestKaplanMeierSolution:
     def test_summary(self):
         """summary() produces R-style tabular output."""
         result = kaplan_meier(BASIC_TIME, BASIC_EVENT)
-        s = result.summary()
+        s = str(result.summary())
 
         assert "kaplan_meier()" in s
         assert "n=6" in s
@@ -441,7 +441,7 @@ class TestKaplanMeierSolution:
         time = np.arange(1, n + 1, dtype=np.float64)
         event = np.ones(n, dtype=np.float64)
         result = kaplan_meier(time, event)
-        s = result.summary()
+        s = str(result.summary())
         assert "more rows" in s
 
     def test_backend_name(self):

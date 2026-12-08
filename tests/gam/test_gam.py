@@ -470,7 +470,7 @@ class TestSummary:
     def test_summary_contents(self, sine_data):
         x, y, _ = sine_data
         sol = gam(y, smooths=[s("x")], smooth_data={"x": x})
-        txt = sol.summary()
+        txt = str(sol.summary())
         for token in ("Family: gaussian", "s(x)", "GCV", "edf",
                       "Deviance explained"):
             assert token in txt
@@ -478,17 +478,17 @@ class TestSummary:
     def test_reml_summary_shows_reml(self, sine_data):
         x, y, _ = sine_data
         sol = gam(y, smooths=[s("x")], smooth_data={"x": x}, method="REML")
-        assert "-REML" in sol.summary()
+        assert "-REML" in str(sol.summary())
 
     def test_summary_labels_follow_dispersion(self, sine_data):
         """Estimated scale -> F + t; known scale -> Chi.sq + z + UBRE."""
         x, y, _ = sine_data
-        txt = gam(y, smooths=[s("x")], smooth_data={"x": x}).summary()
+        txt = str(gam(y, smooths=[s("x")], smooth_data={"x": x}).summary())
         assert " F" in txt and "t value" in txt and "Chi.sq" not in txt
         rng = np.random.default_rng(4)
         yp = rng.poisson(np.exp(1.0 + np.sin(3 * x))).astype(float)
-        txtp = gam(yp, smooths=[s("x")], smooth_data={"x": x},
-                   family="poisson").summary()
+        txtp = str(gam(yp, smooths=[s("x")], smooth_data={"x": x},
+                       family="poisson").summary())
         assert "Chi.sq" in txtp and "z value" in txtp and "UBRE" in txtp
 
     def test_summary_formula_includes_parametric(self, sine_data):
@@ -496,7 +496,7 @@ class TestSummary:
         'y ~ 1' while the table showed covariates."""
         x, y, _ = sine_data
         X = np.column_stack([np.ones_like(x), x, x ** 2])
-        txt = gam(y, X, names=["(Intercept)", "x", "x2"]).summary()
+        txt = str(gam(y, X, names=["(Intercept)", "x", "x2"]).summary())
         assert "y ~ x + x2" in txt
 
     def test_smooth_info_fields(self, sine_data):

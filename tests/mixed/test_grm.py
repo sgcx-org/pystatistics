@@ -99,7 +99,7 @@ class TestGRMCpu:
         assert r.conf_int.shape == (2, 2)
         assert r.genetic_values.shape == (500,)
         assert np.all(np.isfinite(r.p_values))
-        assert "Heritability" in r.summary()
+        assert "Heritability" in str(r.summary())
 
 
 class TestGRMValidation:

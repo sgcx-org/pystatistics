@@ -14,6 +14,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pystatistics.core.result import SolutionReprMixin
+from pystatistics.core.summary import Summary
 from pystatistics.survival._common import KMParams
 from pystatistics.survival._km import kaplan_meier_fit
 
@@ -96,11 +97,7 @@ class StratifiedKMSolution(SolutionReprMixin):
             out.extend(f"[stratum {label}] {w}" for w in km.warnings)
         return tuple(out)
 
-    def summary(self) -> str:
-        lines = [f"Call: kaplan_meier(strata=...)  ({self.n_strata} strata)", ""]
-        for label, km in self._curves.items():
-            lines.append(f"── stratum {label} "
-                         f"(n={km.n_observations}, events={km.n_events_total}) ──")
-            lines.append(km.summary())
-            lines.append("")
-        return "\n".join(lines).rstrip()
+    def summary(self) -> Summary:
+        """Per-stratum Kaplan-Meier summaries (see ``pystatistics.survival._summary``)."""
+        from pystatistics.survival._summary import stratified_km_summary
+        return stratified_km_summary(self)

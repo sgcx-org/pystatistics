@@ -119,7 +119,7 @@ class TestLogRankBasic:
     def test_summary_output(self):
         """summary() produces R-style output."""
         result = survdiff(TWO_GROUP_TIME, TWO_GROUP_EVENT, TWO_GROUP)
-        s = result.summary()
+        s = str(result.summary())
 
         assert "survdiff()" in s
         assert "Chisq=" in s

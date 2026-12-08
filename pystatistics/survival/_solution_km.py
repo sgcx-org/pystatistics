@@ -8,6 +8,7 @@ with an R-style summary() method mirroring survfit() output.
 from __future__ import annotations
 
 from pystatistics.core.result import Result, SolutionReprMixin
+from pystatistics.core.summary import Summary
 from pystatistics.survival._common import KMParams
 
 
@@ -134,44 +135,10 @@ class KMSolution(SolutionReprMixin):
     def warnings(self) -> tuple[str, ...]:
         return self._result.warnings
 
-    def summary(self) -> str:
-        """R-style summary of Kaplan-Meier fit."""
-        lines = []
-        lines.append("Call: kaplan_meier()")
-        lines.append("")
-        lines.append(
-            f"  n={self.n_observations}, "
-            f"events={self.n_events_total}"
-        )
-        lines.append("")
-
-        median = self.median_survival
-        median_str = f"{median:.4g}" if median is not None else "NA"
-        lines.append(f"  median survival = {median_str}")
-        lines.append("")
-
-        # Table header
-        ci_pct = int(self.conf_level * 100)
-        lines.append(
-            f"  {'time':>8s}  {'n.risk':>8s}  {'n.event':>8s}  "
-            f"{'survival':>10s}  {'se':>10s}  "
-            f"{'lower ' + str(ci_pct) + '%':>14s}  {'upper ' + str(ci_pct) + '%':>14s}"
-        )
-
-        # Show up to 20 rows
-        m = len(self.time)
-        show = min(m, 20)
-        for i in range(show):
-            lines.append(
-                f"  {self.time[i]:8.4g}  {self.n_risk[i]:8.0f}  "
-                f"{self.n_events[i]:8.0f}  "
-                f"{self.survival[i]:10.6f}  {self.se[i]:10.6f}  "
-                f"{self.ci_lower[i]:10.6f}  {self.ci_upper[i]:10.6f}"
-            )
-        if m > 20:
-            lines.append(f"  ... ({m - 20} more rows)")
-
-        return "\n".join(lines)
+    def summary(self) -> Summary:
+        """R-style summary of Kaplan-Meier fit. (see ``pystatistics.survival._summary``)."""
+        from pystatistics.survival._summary import km_summary
+        return km_summary(self)
 
     def __repr__(self) -> str:
         return (

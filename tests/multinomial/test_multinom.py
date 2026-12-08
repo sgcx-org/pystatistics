@@ -606,7 +606,7 @@ class TestSolution:
             names=["intercept", "x1", "x2"],
             category_names=["A", "B", "C"],
         )
-        s = result.summary()
+        s = str(result.summary())
         assert "Multinomial Logistic Regression" in s
         assert "Coefficients:" in s
         assert 'class "A"' in s

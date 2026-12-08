@@ -13,6 +13,7 @@ from numpy.typing import NDArray
 from scipy import stats
 
 from pystatistics.core.result import Result, SolutionReprMixin
+from pystatistics.core.summary import Summary
 from pystatistics.mixed._common import LMMParams, GLMMParams, VarCompSummary
 
 
@@ -252,74 +253,14 @@ class LMMSolution(SolutionReprMixin):
 
     # --- Summary ---
 
-    def summary(self) -> str:
-        """R-style summary matching lmerTest::summary(lmer(...))."""
-        params = self.params
-        method = 'REML' if params.reml else 'ML'
+    def summary(self) -> Summary:
+        """R-style summary matching lmerTest::summary(lmer(...)).
 
-        lines = []
-        lines.append(f"Linear mixed model fit by {method}")
-        lines.append("")
-
-        # Random effects table
-        lines.append("Random effects:")
-        lines.append(f" {'Groups':<12s} {'Name':<15s} {'Variance':>10s} "
-                      f"{'Std.Dev.':>10s} {'Corr':>6s}")
-
-        prev_group = None
-        for vc in params.var_components:
-            grp_label = vc.group if vc.group != prev_group else ''
-            corr_str = f'{vc.corr:6.2f}' if vc.corr is not None else ''
-            lines.append(
-                f" {grp_label:<12s} {vc.name:<15s} {vc.variance:10.4f} "
-                f"{vc.std_dev:10.4f} {corr_str}"
-            )
-            prev_group = vc.group
-
-        lines.append(
-            f" {'Residual':<12s} {'':<15s} {params.residual_variance:10.4f} "
-            f"{params.residual_std:10.4f}"
-        )
-        lines.append("")
-
-        # Number of obs and groups
-        group_parts = ', '.join(
-            f'{name}: {n}' for name, n in params.n_groups.items()
-        )
-        lines.append(
-            f"Number of obs: {params.n_obs}, groups: {group_parts}"
-        )
-        lines.append("")
-
-        # Fixed effects table
-        lines.append("Fixed effects:")
-        header = (f" {'':>15s} {'Estimate':>10s} {'Std. Error':>10s} "
-                  f"{'df':>10s} {'t value':>10s} {'Pr(>|t|)':>10s} {'':>4s}")
-        lines.append(header)
-
-        for i, name in enumerate(params.coefficient_names):
-            p_str = _format_pvalue(params.p_values[i])
-            stars = _significance_stars(params.p_values[i])
-            lines.append(
-                f" {name:>15s} {params.coefficients[i]:10.4f} "
-                f"{params.se[i]:10.4f} {params.df_satterthwaite[i]:10.2f} "
-                f"{params.t_values[i]:10.3f} {p_str:>10s} {stars}"
-            )
-
-        lines.append("---")
-        lines.append("Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1")
-        lines.append("")
-
-        # Model fit
-        lines.append(f"{'REML' if params.reml else 'ML'} criterion at convergence: "
-                      f"{-2 * params.log_likelihood:.1f}")
-        lines.append(f"AIC: {params.aic:.1f}, BIC: {params.bic:.1f}")
-
-        if not params.converged:
-            lines.append("")
-            lines.append("WARNING: Model did not converge")
-
-        return '\n'.join(lines)
+        Returns a :class:`~pystatistics.core.summary.Summary`; see
+        :mod:`pystatistics.mixed._summary` for its tables.
+        """
+        from pystatistics.mixed._summary import lmm_summary
+        return lmm_summary(self)
 
     def __repr__(self) -> str:
         method = 'REML' if self.params.reml else 'ML'
@@ -499,68 +440,14 @@ class GLMMSolution(SolutionReprMixin):
 
     # --- Summary ---
 
-    def summary(self) -> str:
-        """R-style summary matching lme4::summary(glmer(...))."""
-        params = self.params
+    def summary(self) -> Summary:
+        """R-style summary matching lme4::summary(glmer(...)).
 
-        lines = []
-        lines.append(
-            f"Generalized linear mixed model fit by ML "
-            f"(Laplace Approximation)"
-        )
-        lines.append(f" Family: {params.family_name} ( {params.link_name} )")
-        lines.append("")
-
-        # Random effects
-        lines.append("Random effects:")
-        lines.append(f" {'Groups':<12s} {'Name':<15s} {'Variance':>10s} "
-                      f"{'Std.Dev.':>10s}")
-        prev_group = None
-        for vc in params.var_components:
-            grp_label = vc.group if vc.group != prev_group else ''
-            lines.append(
-                f" {grp_label:<12s} {vc.name:<15s} {vc.variance:10.4f} "
-                f"{vc.std_dev:10.4f}"
-            )
-            prev_group = vc.group
-        lines.append("")
-
-        # Number of obs
-        group_parts = ', '.join(
-            f'{name}: {n}' for name, n in params.n_groups.items()
-        )
-        lines.append(
-            f"Number of obs: {params.n_obs}, groups: {group_parts}"
-        )
-        lines.append("")
-
-        # Fixed effects (Wald z-test)
-        lines.append("Fixed effects:")
-        header = (f" {'':>15s} {'Estimate':>10s} {'Std. Error':>10s} "
-                  f"{'z value':>10s} {'Pr(>|z|)':>10s} {'':>4s}")
-        lines.append(header)
-
-        for i, name in enumerate(params.coefficient_names):
-            p_str = _format_pvalue(params.p_values[i])
-            stars = _significance_stars(params.p_values[i])
-            lines.append(
-                f" {name:>15s} {params.coefficients[i]:10.4f} "
-                f"{params.se[i]:10.4f} "
-                f"{params.z_values[i]:10.3f} {p_str:>10s} {stars}"
-            )
-
-        lines.append("---")
-        lines.append("Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1")
-        lines.append("")
-
-        lines.append(f"AIC: {params.aic:.1f}, BIC: {params.bic:.1f}")
-        lines.append(f"Deviance: {params.deviance:.4f}")
-
-        if not params.converged:
-            lines.append("")
-            lines.append("WARNING: Model did not converge")
-
-        return '\n'.join(lines)
+        Returns a :class:`~pystatistics.core.summary.Summary`; see
+        :mod:`pystatistics.mixed._summary` for its tables.
+        """
+        from pystatistics.mixed._summary import glmm_summary
+        return glmm_summary(self)
 
     def __repr__(self) -> str:
         nfe = len(self.params.coefficients)

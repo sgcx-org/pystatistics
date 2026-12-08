@@ -113,5 +113,5 @@ def test_solution_accessors():
     assert set(sol.strata) == {"A", "B"}
     assert sol["A"] is sol.stratum("A")
     assert sol.curves["A"].n_observations > 0
-    assert isinstance(sol.summary(), str)
+    assert "stratum A" in str(sol.summary())
     assert isinstance(sol.warnings, tuple)

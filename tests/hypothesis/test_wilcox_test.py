@@ -140,7 +140,7 @@ class TestWilcoxEdgeCases:
     def test_summary(self):
         """summary() produces readable output."""
         result = wilcox_test([1, 2, 3, 4, 5], null_value=0)
-        s = result.summary()
+        s = str(result.summary())
         assert "Wilcoxon" in s
         assert "p-value" in s
 

@@ -21,6 +21,7 @@ from pystatistics.core.exceptions import (
     NumericalError,
 )
 from pystatistics.core.result import SolutionReprMixin
+from pystatistics.core.summary import Summary
 from pystatistics.mvnmle.patterns import PatternInfo, identify_missingness_patterns
 
 
@@ -53,28 +54,51 @@ class MCARTestSolution(SolutionReprMixin):
     convergence_warnings: List[str]
     method: str = "Little (MLE plug-in)"
 
-    def summary(self) -> str:
-        """Generate human-readable summary of test results."""
-        summary_lines = [
-            "MCAR Test Results",
-            "=" * 40,
-            f"Method: {self.method}",
-            f"Test statistic (chi-sq): {self.statistic:.4f}",
-            f"Degrees of freedom: {self.df}",
-            f"P-value: {self.p_value:.4f}",
-            f"",
-            f"Decision at alpha={self.alpha}: {'Reject MCAR' if self.rejected else 'Fail to reject MCAR'}",
-            f"",
-            f"Number of patterns: {self.n_patterns}",
-        ]
+    def summary(self) -> Summary:
+        """Human-readable summary of the test (see ``_mcar_summary``)."""
+        return _mcar_summary(self)
 
-        if self.convergence_warnings:
-            summary_lines.append("\nWarnings:")
-            for warning in self.convergence_warnings:
-                summary_lines.append(f"  - {warning}")
 
-        return "\n".join(summary_lines)
+def _mcar_summary(sol: MCARTestSolution) -> Summary:
+    """Fit statistics and report of an MCAR test.
 
+    The result is a handful of scalars, so the summary has no tables: every
+    number the report prints is in ``summary.fit`` (``method``, ``statistic``,
+    ``df``, ``p_value``, ``alpha``, ``rejected``, ``n_patterns``,
+    ``n_patterns_used``). The convergence warnings are strings and appear only
+    in the report (``sol.convergence_warnings`` holds them).
+    """
+    fit = {
+        "method": str(sol.method),
+        "statistic": float(sol.statistic),
+        "df": int(sol.df),
+        "p_value": float(sol.p_value),
+        "alpha": float(sol.alpha),
+        "rejected": bool(sol.rejected),
+        "n_patterns": int(sol.n_patterns),
+        "n_patterns_used": int(sol.n_patterns_used),
+    }
+    return Summary(_render_mcar(fit, tuple(sol.convergence_warnings)), {}, fit)
+
+
+def _render_mcar(fit: Dict[str, Any], warnings_: Tuple[str, ...]) -> str:
+    decision = "Reject MCAR" if fit["rejected"] else "Fail to reject MCAR"
+    lines = [
+        "MCAR Test Results",
+        "=" * 40,
+        f"Method: {fit['method']}",
+        f"Test statistic (chi-sq): {fit['statistic']:.4f}",
+        f"Degrees of freedom: {fit['df']}",
+        f"P-value: {fit['p_value']:.4f}",
+        "",
+        f"Decision at alpha={fit['alpha']}: {decision}",
+        "",
+        f"Number of patterns: {fit['n_patterns']}",
+    ]
+    if warnings_:
+        lines.append("\nWarnings:")
+        lines.extend(f"  - {w}" for w in warnings_)
+    return "\n".join(lines)
 
 def regularized_inverse(matrix: np.ndarray,
                        condition_threshold: float = 1e12,

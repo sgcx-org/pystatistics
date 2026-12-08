@@ -678,7 +678,7 @@ class TestSummary:
         """Summary contains Coefficients, Intercepts, Deviance, AIC."""
         y, X = simple_data
         sol = polr(y, X, link='logit', names=['x1', 'x2'])
-        text = sol.summary()
+        text = str(sol.summary())
 
         assert 'Coefficients:' in text
         assert 'Intercepts:' in text
@@ -689,7 +689,7 @@ class TestSummary:
         """Summary shows the provided variable names."""
         y, X = simple_data
         sol = polr(y, X, link='logit', names=['age', 'income'])
-        text = sol.summary()
+        text = str(sol.summary())
         assert 'age' in text
         assert 'income' in text
 
@@ -700,7 +700,7 @@ class TestSummary:
             y, X, link='logit',
             category_names=['low', 'medium', 'high'],
         )
-        text = sol.summary()
+        text = str(sol.summary())
         assert 'low|medium' in text
         assert 'medium|high' in text
 

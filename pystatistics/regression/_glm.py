@@ -11,7 +11,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pystatistics.core.result import Result, SolutionReprMixin
-from pystatistics.regression._formatting import significance_stars
+from pystatistics.core.summary import Summary
 
 if TYPE_CHECKING:
     from pystatistics.regression.design import Design
@@ -378,52 +378,13 @@ class GLMSolution(SolutionReprMixin):
     def warnings(self) -> tuple[str, ...]:
         return self._result.warnings
 
-    def summary(self) -> str:
-        """Generate R-style GLM summary output."""
-        stat_name = "z value" if self._uses_z_test else "t value"
-        p_header = "Pr(>|z|)" if self._uses_z_test else "Pr(>|t|)"
-        p = len(self.coefficients)
-        names = self._names or tuple(f"B[{i}]" for i in range(p))
-        max_name_len = max(len(n) for n in names)
-        col_w = max(max_name_len + 2, 15)
+    def summary(self) -> Summary:
+        """R-style GLM summary: coefficient table and fit statistics.
 
-        lines = [
-            "GLM Results",
-            "=" * 72,
-            f"Family: {self.family_name} ({self.link_name} link)",
-            f"Observations: {self._design.n}",
-            f"Predictors: {self._design.p}",
-            f"Converged: {self.converged} ({self.n_iter} iterations)",
-            "",
-            f"Deviance: {self.deviance:.4f}  (Null: {self.null_deviance:.4f})",
-            f"AIC: {self.aic:.4f}",
-            f"Dispersion: {self.dispersion:.6f}",
-            "",
-            "Coefficients:",
-            "-" * 72,
-            f"  {'':<{col_w}s} {'Estimate':>14s} {'Std.Error':>12s} {stat_name:>10s} {p_header:>12s}",
-            "-" * 72,
-        ]
-
-        for name, coef, se, stat, pv in zip(
-            names, self.coefficients, self.standard_errors,
-            self.z_values, self.p_values
-        ):
-            se_str = f"{se:12.6f}" if not np.isnan(se) else "         NA"
-            stat_str = f"{stat:10.3f}" if not np.isnan(stat) else "        NA"
-            pv_str = f"{pv:12.4e}" if not np.isnan(pv) else "          NA"
-            sig = significance_stars(pv)
-            lines.append(
-                f"  {name:<{col_w}s} {coef:14.6f} {se_str} {stat_str} {pv_str} {sig}"
-            )
-
-        lines.append("-" * 72)
-        lines.append("Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1")
-        lines.append(f"Backend: {self.backend_name}")
-        if self.timing:
-            lines.append(f"Time: {self.timing.get('total_seconds', 0):.4f}s")
-
-        return "\n".join(lines)
+        See :mod:`pystatistics.regression._summary` for the table layout.
+        """
+        from pystatistics.regression._summary import glm_summary
+        return glm_summary(self)
 
     def __repr__(self) -> str:
         return (

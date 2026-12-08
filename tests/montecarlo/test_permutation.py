@@ -170,7 +170,7 @@ class TestPermutationSolution:
         y = np.array([4.0, 5.0, 6.0])
 
         result = permutation_test(x, y, mean_diff, n_resamples=99, seed=42)
-        s = result.summary()
+        s = str(result.summary())
 
         assert "PERMUTATION TEST" in s
         assert "p-value" in s

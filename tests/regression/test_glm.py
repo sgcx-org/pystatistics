@@ -342,7 +342,7 @@ class TestGLMSolution:
         assert binomial_result.link_name == 'logit'
 
     def test_summary_contains_family(self, binomial_result):
-        summary = binomial_result.summary()
+        summary = str(binomial_result.summary())
         assert 'GLM Results' in summary
         assert 'binomial' in summary
         assert 'logit' in summary

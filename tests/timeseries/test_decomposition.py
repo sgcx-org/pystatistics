@@ -240,7 +240,7 @@ class TestDecomposeEdgeCases:
         rng = np.random.default_rng(11)
         y = rng.normal(100, 5, 48)
         result = decompose(y, period=12)
-        s = result.summary()
+        s = str(result.summary())
         assert isinstance(s, str)
         assert "classical" in s
 
@@ -435,6 +435,6 @@ class TestSTLEdgeCases:
         rng = np.random.default_rng(21)
         y = rng.normal(100, 5, 48)
         result = stl(y, period=12)
-        s = result.summary()
+        s = str(result.summary())
         assert isinstance(s, str)
         assert "stl" in s

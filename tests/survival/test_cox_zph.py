@@ -121,5 +121,5 @@ def test_zph_summary_renders():
     time, event, X, _, _ = _load("z1", ["x1", "x2"])
     fit = coxph(time, event, X, names=["age", "sex"])
     z = cox_zph(fit)
-    s = z.summary()
+    s = str(z.summary())
     assert "GLOBAL" in s and "age" in s and "km" in s

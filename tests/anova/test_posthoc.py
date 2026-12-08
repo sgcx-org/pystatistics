@@ -74,7 +74,7 @@ class TestTukeyHSD:
         y, group = oneway_balanced
         result = anova_oneway(y, group)
         posthoc = anova_posthoc(result, method='tukey')
-        text = posthoc.summary()
+        text = str(posthoc.summary())
         assert 'Tukey HSD' in text
         assert 'B-A' in text
 
