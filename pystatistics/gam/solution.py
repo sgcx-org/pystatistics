@@ -15,8 +15,8 @@ from numpy.typing import NDArray
 from scipy import stats as sp_stats
 
 from pystatistics.core.result import Result, SolutionReprMixin
+from pystatistics.core.summary import Summary
 from pystatistics.gam._common import GAMParams, SmoothInfo
-from pystatistics.regression._formatting import significance_stars
 
 
 class GAMSolution(SolutionReprMixin):
@@ -255,121 +255,19 @@ class GAMSolution(SolutionReprMixin):
     # Summary
     # ------------------------------------------------------------------
 
-    def summary(self) -> str:
+    def summary(self) -> Summary:
         """R-style summary matching ``summary(gam(...))``.
 
-        Includes:
-
-        * Family and link function.
-        * Parametric coefficient table with standard errors and tests.
-        * Approximate significance tests for each smooth term.
-        * Adjusted R-squared, deviance explained, GCV, and scale.
+        Includes the family and link, the parametric coefficient table, the
+        approximate significance tests for each smooth term, and adjusted
+        R-squared, deviance explained, the selection criterion and scale.
 
         Returns:
-            Multi-line summary string.
+            A :class:`~pystatistics.core.summary.Summary`; see
+            :mod:`pystatistics.gam._summary` for its tables.
         """
-        p = self._result.params
-        lines: list[str] = []
-
-        lines.append(f"Family: {p.family_name}")
-        lines.append(f"Link function: {p.link_name}")
-        lines.append("")
-
-        # Formula reconstruction: parametric terms first, then smooths.
-        n_param = (
-            self._smooth_infos[0].coef_indices[0]
-            if self._smooth_infos else len(p.coefficients)
-        )
-        if self._names:
-            param_terms = [
-                nm for nm in self._names
-                if nm.strip("()") not in ("Intercept", "intercept")
-            ]
-        else:
-            # Unnamed: report the count honestly rather than inventing names.
-            param_terms = (
-                [f"X[{i}]" for i in range(1, n_param)] if n_param > 1 else []
-            )
-        pieces = param_terms + [si.term_name for si in self._smooth_infos]
-        formula = f"y ~ {' + '.join(pieces)}" if pieces else "y ~ 1"
-        lines.append(f"Formula: {formula}")
-        lines.append("")
-
-        # Parametric coefficients
-        lines.append("Parametric coefficients:")
-        # names length is validated against the parametric block in gam();
-        # n_param always comes from the model structure, never from names.
-        param_names = (
-            list(self._names) if self._names
-            else [f"B[{i}]" for i in range(n_param)]
-        )
-        stat_label = "z" if p.dispersion_fixed else "t"
-        lines.append(
-            f"{'':>16s} {'Estimate':>10s} {'Std. Error':>10s} "
-            f"{stat_label + ' value':>10s} {'Pr(>|' + stat_label + '|)':>10s}"
-        )
-
-        # Known-scale families: z reference; estimated scale: t with the
-        # residual df (mgcv's summary.gam convention).
-        scale_known = p.dispersion_fixed
-        resid_df = max(p.n_obs - p.total_edf, 1.0)
-        for i, name in enumerate(param_names):
-            coef_val = float(p.coefficients[i])
-            se = self._param_se(i)
-            z_val = coef_val / se if se > 0 else 0.0
-            if scale_known:
-                p_val = 2.0 * (1.0 - sp_stats.norm.cdf(abs(z_val)))
-            else:
-                p_val = 2.0 * float(sp_stats.t.sf(abs(z_val), resid_df))
-            stars = significance_stars(p_val)
-            p_str = f"{p_val:.4e}" if p_val >= 1e-4 else "<2e-16"
-            lines.append(
-                f"{name:>16s} {coef_val:10.4f} {se:10.4f} "
-                f"{z_val:10.3f} {p_str:>10s} {stars}"
-            )
-        lines.append("")
-
-        # Approximate significance of smooth terms (mgcv labels the
-        # statistic Chi.sq for fixed dispersion, F when it is estimated).
-        lines.append("Approximate significance of smooth terms:")
-        smooth_stat = "Chi.sq" if p.dispersion_fixed else "F"
-        lines.append(
-            f"{'':>16s} {'edf':>8s} {'Ref.df':>8s} "
-            f"{smooth_stat:>10s} {'p-value':>10s}"
-        )
-        for si in self._smooth_infos:
-            stars = significance_stars(si.p_value)
-            p_str = f"{si.p_value:.4e}" if si.p_value >= 1e-4 else "<2e-16"
-            lines.append(
-                f"{si.term_name:>16s} {si.edf:8.3f} {si.ref_df:8.3f} "
-                f"{si.chi_sq:10.2f} {p_str:>10s} {stars}"
-            )
-        lines.append("")
-
-        # Diagnostics footer
-        dev_expl_pct = self.deviance_explained * 100.0
-        r2 = self.r_squared_adj
-        lines.append(
-            f"R-sq.(adj) = {r2:.3f}   "
-            f"Deviance explained = {dev_expl_pct:.1f}%"
-        )
-        if p.method == "REML" and p.reml_score is not None:
-            lines.append(
-                f"-REML = {p.reml_score:.4g}  "
-                f"Scale est. = {p.scale:.4g}  n = {p.n_obs}"
-            )
-        elif p.dispersion_fixed:
-            # Known scale: UBRE was the selection criterion (mgcv GCV.Cp).
-            lines.append(
-                f"UBRE = {p.ubre:.4g}  Scale est. = {p.scale:.4g}  "
-                f"n = {p.n_obs}"
-            )
-        else:
-            lines.append(
-                f"GCV = {p.gcv:.4g}  Scale est. = {p.scale:.4g}  n = {p.n_obs}"
-            )
-
-        return "\n".join(lines)
+        from pystatistics.gam._summary import build_summary
+        return build_summary(self)
 
     # ------------------------------------------------------------------
     # Internal helpers
