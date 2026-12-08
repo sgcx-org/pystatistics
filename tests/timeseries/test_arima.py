@@ -329,7 +329,7 @@ class TestARIMAForecast:
         """summary() returns a non-empty string."""
         result = arima(ar1_series, order=(1, 0, 0))
         fc = forecast_arima(result, ar1_series, n_ahead=3)
-        s = fc.summary()
+        s = str(fc.summary())
         assert isinstance(s, str)
         assert "Forecast" in s
         assert "ARIMA" in s
@@ -468,7 +468,7 @@ class TestAutoARIMA:
     def test_auto_arima_summary(self, ar1_series):
         """summary() returns a non-empty string."""
         result = auto_arima(ar1_series, max_p=2, max_q=2, stepwise=True)
-        s = result.summary()
+        s = str(result.summary())
         assert isinstance(s, str)
         assert "Best model" in s
 

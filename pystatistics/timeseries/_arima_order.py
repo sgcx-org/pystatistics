@@ -17,6 +17,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from pystatistics.core.exceptions import ConvergenceError, ValidationError
 from pystatistics.core.result import Result, SolutionReprMixin
+from pystatistics.core.summary import Summary
 from pystatistics.timeseries._differencing import diff, ndiffs
 
 
@@ -122,31 +123,13 @@ class AutoARIMASolution(SolutionReprMixin):
     def warnings(self) -> tuple[str, ...]:
         return self._result.warnings
 
-    def summary(self) -> str:
-        """Return a human-readable summary of the search.
+    def summary(self) -> Summary:
+        """Summary of the order search: best model and the search history.
 
-        Returns
-        -------
-        str
-            Multi-line summary.
+        See :mod:`pystatistics.timeseries._summary` for the tables.
         """
-        lines = [
-            "Auto ARIMA Search Results",
-            "=" * 40,
-            f"Best model: ARIMA{self.best_order}",
-        ]
-        if self.best_seasonal is not None:
-            lines.append(f"Seasonal:   {self.best_seasonal}")
-        lines.extend([
-            f"Best IC:    {self.best_aic:.4f}",
-            f"Models fitted: {self.models_fitted}",
-            "",
-            "Search history (order, IC):",
-        ])
-        for order, ic_val in self.search_results:
-            tag = " *" if ic_val == self.best_aic else ""
-            lines.append(f"  {order}  {ic_val:.4f}{tag}")
-        return "\n".join(lines)
+        from pystatistics.timeseries._summary import auto_arima_summary
+        return auto_arima_summary(self)
 
 
 

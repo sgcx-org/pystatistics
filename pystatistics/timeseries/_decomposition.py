@@ -15,6 +15,7 @@ from numpy.typing import ArrayLike, NDArray
 
 from pystatistics.core.exceptions import ValidationError
 from pystatistics.core.result import Result, SolutionReprMixin
+from pystatistics.core.summary import Summary
 from pystatistics.core.validation import check_array, check_1d, check_finite
 
 
@@ -126,29 +127,13 @@ class DecompositionSolution(SolutionReprMixin):
     def warnings(self) -> tuple[str, ...]:
         return self._result.warnings
 
-    def summary(self) -> str:
-        """
-        Return a human-readable summary of the decomposition.
+    def summary(self) -> Summary:
+        """Summary of the decomposition; ``str()`` of it is the printed report.
 
-        Returns
-        -------
-        str
-            Multi-line summary string.
+        See :mod:`pystatistics.timeseries._summary` for the tables.
         """
-        n = len(self.observed)
-        n_trend_nan = int(np.sum(np.isnan(self.trend)))
-        lines = [
-            f"Time Series Decomposition ({self.method})",
-            f"  Type:           {self.kind}",
-            f"  Period:         {self.period}",
-            f"  Observations:   {n}",
-            f"  Trend NaNs:     {n_trend_nan}",
-        ]
-        valid = ~np.isnan(self.residual)
-        if np.any(valid):
-            res = self.residual[valid]
-            lines.append(f"  Residual std:   {float(np.std(res)):.6f}")
-        return "\n".join(lines)
+        from pystatistics.timeseries._summary import decomposition_summary
+        return decomposition_summary(self)
 
 
 

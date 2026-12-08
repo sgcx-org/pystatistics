@@ -19,6 +19,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pystatistics.core.result import Result, SolutionReprMixin
+from pystatistics.core.summary import Summary
 
 
 @dataclass(frozen=True)
@@ -318,44 +319,13 @@ class ARIMASolution(SolutionReprMixin):
         k += len(self.xreg_coef)
         return k + 1
 
-    def summary(self) -> str:
+    def summary(self) -> Summary:
+        """R-style summary matching ``stats::arima()`` output.
+
+        See :mod:`pystatistics.timeseries._summary` for the tables.
         """
-        R-style summary matching ``stats::arima()`` output.
-
-        Returns
-        -------
-        str
-            Multi-line summary string.
-        """
-        p, d, q = self.order
-        if self.seasonal_order is not None:
-            sp, sd, sq_s, m = self.seasonal_order
-            header = f"ARIMA({p},{d},{q})({sp},{sd},{sq_s})[{m}]"
-        else:
-            header = f"ARIMA({p},{d},{q})"
-
-        lines = [header, ""]
-        names, coefs = self._collect_coef_names_values()
-
-        if names:
-            n_coef = len(coefs)
-            se = np.sqrt(np.abs(np.diag(self.vcov[:n_coef, :n_coef])))
-            cw = max(10, max(len(n) for n in names) + 2)
-
-            lines.append("Coefficients:")
-            lines.append("".join(f"{n:>{cw}}" for n in names))
-            lines.append("".join(f"{c:>{cw}.4f}" for c in coefs))
-            lines.append("s.e." + "".join(f"{s:>{cw}.4f}" for s in se))
-            lines.append("")
-
-        lines.append(
-            f"sigma^2 = {self.sigma2:.4f}:  "
-            f"log likelihood = {self.log_likelihood:.2f}"
-        )
-        lines.append(
-            f"AIC={self.aic:.2f}   AICc={self.aicc:.2f}   BIC={self.bic:.2f}"
-        )
-        return "\n".join(lines)
+        from pystatistics.timeseries._summary import arima_summary
+        return arima_summary(self)
 
     def _collect_coef_names_values(self) -> tuple[list[str], list[float]]:
         """Build parallel lists of coefficient names and values."""
