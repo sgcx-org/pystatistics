@@ -136,7 +136,7 @@ class TestGLMMBinomial:
             groups={'group': d['group']},
             family='binomial',
         )
-        s = result.summary()
+        s = str(result.summary())
         assert 'binomial' in s
         assert 'logit' in s
 

@@ -20,6 +20,7 @@ from numpy.typing import NDArray
 from scipy import stats
 
 from pystatistics.core.result import Result, SolutionReprMixin
+from pystatistics.core.summary import Summary
 
 
 @dataclass(frozen=True)
@@ -190,37 +191,14 @@ class GRMSolution(SolutionReprMixin):
 
     # --- Display ---
 
-    def summary(self) -> str:
-        """R-style summary for the low-rank / GRM mixed model."""
-        p = self.params
-        method = 'REML' if p.reml else 'ML'
-        lines = []
-        lines.append(f"Low-rank / GRM mixed model fit by {method}")
-        lines.append(f" Backend: {self.backend_name}")
-        lines.append("")
-        lines.append("Variance components:")
-        lines.append(f"  {'Genetic (σ²_g)':<20s} {p.var_genetic:12.5f}")
-        lines.append(f"  {'Residual (σ²_e)':<20s} {p.var_residual:12.5f}")
-        lines.append(f"  {'Heritability (h²)':<20s} {p.heritability:12.5f}")
-        lines.append("")
-        lines.append(f"Number of obs: {p.n_obs}, rank (M): {p.rank}")
-        lines.append("")
-        lines.append("Fixed effects:")
-        header = (f" {'':>15s} {'Estimate':>12s} {'Std. Error':>12s} "
-                  f"{'z value':>10s} {'Pr(>|z|)':>10s}")
-        lines.append(header)
-        for i, name in enumerate(p.coefficient_names):
-            lines.append(
-                f" {name:>15s} {p.coefficients[i]:12.5f} {p.se[i]:12.5f} "
-                f"{p.z_values[i]:10.3f} {p.p_values[i]:10.3g}"
-            )
-        lines.append("")
-        lines.append(f"{method} criterion: {-2 * p.log_likelihood:.2f}   "
-                     f"AIC: {p.aic:.2f}  BIC: {p.bic:.2f}")
-        if not p.converged:
-            lines.append("")
-            lines.append("WARNING: Model did not converge")
-        return '\n'.join(lines)
+    def summary(self) -> Summary:
+        """R-style summary for the low-rank / GRM mixed model.
+
+        Returns a :class:`~pystatistics.core.summary.Summary`; see
+        :mod:`pystatistics.mixed._summary` for its tables.
+        """
+        from pystatistics.mixed._summary import grm_summary
+        return grm_summary(self)
 
     def __repr__(self) -> str:
         p = self.params
