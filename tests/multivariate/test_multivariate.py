@@ -271,7 +271,7 @@ class TestPCA:
     def test_summary_runs(self, iris_like_data):
         """summary() produces a non-empty string."""
         result = pca(iris_like_data)
-        s = result.summary()
+        s = str(result.summary())
         assert isinstance(s, str)
         assert "Standard deviation" in s
         assert "Cumulative Proportion" in s
@@ -821,7 +821,7 @@ class TestFactorAnalysis:
     def test_summary_runs(self, factor_data):
         """summary() produces a non-empty string."""
         result = factor_analysis(factor_data, n_factors=2)
-        s = result.summary()
+        s = str(result.summary())
         assert isinstance(s, str)
         assert "Factor" in s
 
@@ -1239,7 +1239,7 @@ class TestPCADeviceResident:
             pytest.skip("no GPU available")
         X = np.random.RandomState(0).randn(200, 6).astype(np.float32)
         r = pca(X, backend="gpu", device_resident=True)
-        s = r.summary()
+        s = str(r.summary())
         assert "Importance of components" in s
         assert "PC1" in s
 

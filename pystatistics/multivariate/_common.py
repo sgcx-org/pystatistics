@@ -15,10 +15,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import numpy as np
 from numpy.typing import NDArray
 
 from pystatistics.core.result import Result, SolutionReprMixin
+from pystatistics.core.summary import Summary
 
 
 def _is_torch_tensor(obj: object) -> bool:
@@ -248,40 +248,16 @@ class PCASolution(SolutionReprMixin):
         """Cumulative proportion of variance explained."""
         return self.explained_variance_ratio.cumsum(0)
 
-    def summary(self) -> str:
+    def summary(self) -> Summary:
         """R-style summary matching ``summary(prcomp(...))``.
 
         Returns:
-            Formatted string with standard deviations, proportion of variance,
-            and cumulative proportion for each component.
+            A :class:`~pystatistics.core.summary.Summary` with the standard
+            deviation, proportion of variance, and cumulative proportion of
+            each component; see :mod:`pystatistics.multivariate._summary`.
         """
-        # All quantities in the summary table are length-min(n, p), so
-        # a one-shot D2H copy for tensor-backed results is cheap -- no
-        # reason to duplicate the formatting with a torch branch.
-        r = self.to_numpy()
-        n_comp = len(r.sdev)
-        labels = [f"PC{i+1}" for i in range(n_comp)]
-
-        header = "Importance of components:"
-        col_width = max(12, max(len(lab) for lab in labels) + 2)
-
-        def _fmt_row(name: str, values: NDArray) -> str:
-            parts = [f"{name:<30s}"]
-            for v in values:
-                parts.append(f"{v:>{col_width}.6f}")
-            return "".join(parts)
-
-        rows = [
-            header,
-            _fmt_row("Standard deviation", r.sdev),
-            _fmt_row("Proportion of Variance", r.explained_variance_ratio),
-            _fmt_row("Cumulative Proportion", r.cumulative_variance_ratio),
-        ]
-        # Column labels
-        label_row = " " * 30 + "".join(f"{lab:>{col_width}s}" for lab in labels)
-        rows.insert(1, label_row)
-        return "\n".join(rows)
-
+        from pystatistics.multivariate._summary import pca_summary
+        return pca_summary(self)
 
 
 @dataclass(frozen=True)
@@ -430,68 +406,13 @@ class FactorSolution(SolutionReprMixin):
     def warnings(self) -> tuple[str, ...]:
         return self._result.warnings
 
-    def summary(self) -> str:
+    def summary(self) -> Summary:
         """R-style summary matching ``print(factanal(...))``.
 
         Returns:
-            Formatted string with loadings, uniquenesses, SS loadings,
-            proportion and cumulative variance, and the chi-squared test.
+            A :class:`~pystatistics.core.summary.Summary` with the loadings,
+            uniquenesses, SS loadings, proportion and cumulative variance, and
+            the chi-squared test; see :mod:`pystatistics.multivariate._summary`.
         """
-        p, m = self.loadings.shape
-        names = list(self.var_names) if self.var_names else [f"V{i+1}" for i in range(p)]
-        factor_labels = [f"Factor{j+1}" for j in range(m)]
-        name_width = max(len(n) for n in names) + 2
-        col_width = 10
-
-        lines: list[str] = []
-        lines.append(f"Factor analysis with {m} factor(s), method: {self.method}")
-        lines.append("")
-        lines.append("Loadings:")
-
-        # Header
-        header = " " * name_width + "".join(f"{fl:>{col_width}s}" for fl in factor_labels)
-        lines.append(header)
-
-        # Loadings rows (suppress small values like R does)
-        for i, name in enumerate(names):
-            row = f"{name:<{name_width}s}"
-            for j in range(m):
-                val = self.loadings[i, j]
-                if abs(val) < 0.1:
-                    row += " " * col_width
-                else:
-                    row += f"{val:>{col_width}.3f}"
-            row += f"{self.uniquenesses[i]:>{col_width}.3f}"
-            lines.append(row)
-
-        # Uniquenesses header in last column
-        lines[3] = lines[3] + f"{'Uniquenesses':>{col_width + 4}s}"
-
-        # SS loadings
-        ss_loadings = np.sum(self.loadings ** 2, axis=0)
-        prop_var = ss_loadings / p
-        cum_var = np.cumsum(prop_var)
-
-        lines.append("")
-        row_ss = " " * name_width + "".join(f"{v:>{col_width}.3f}" for v in ss_loadings)
-        row_pv = " " * name_width + "".join(f"{v:>{col_width}.3f}" for v in prop_var)
-        row_cv = " " * name_width + "".join(f"{v:>{col_width}.3f}" for v in cum_var)
-        lines.append(f"{'SS loadings':<{name_width}s}" + row_ss[name_width:])
-        lines.append(f"{'Proportion Var':<{name_width}s}" + row_pv[name_width:])
-        lines.append(f"{'Cumulative Var':<{name_width}s}" + row_cv[name_width:])
-
-        # Chi-squared test
-        if self.chi_sq is not None:
-            lines.append("")
-            lines.append(
-                f"Test of the hypothesis that {m} factor(s) are sufficient."
-            )
-            lines.append(
-                f"The chi square statistic is {self.chi_sq:.2f} "
-                f"on {self.dof} degree(s) of freedom."
-            )
-            if self.p_value is not None:
-                lines.append(f"The p-value is {self.p_value:.4g}")
-
-        return "\n".join(lines)
-
+        from pystatistics.multivariate._summary import factor_summary
+        return factor_summary(self)
