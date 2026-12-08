@@ -399,6 +399,13 @@ pip install pystatistics[dev]
 
 ## What's New
 
+### 8.2.1 — faster CPU MICE
+
+- **Fixes a slowdown in 8.2.0**: CPU `norm`/`pmm` imputation was 8–13% slower
+  than in 8.1.0 and is back to 8.1.0 speed; GPU imputation also gets a little
+  faster. Results are statistically unchanged.
+  See the [changelog](CHANGELOG.md).
+
 ### 8.2.0 — scale-equivariant MICE
 
 - **MICE imputations no longer depend on the units of the predictors.** The
