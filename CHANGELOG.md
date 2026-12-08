@@ -1,5 +1,52 @@
 # Changelog
 
+## 8.1.0
+
+Regression-type models now expose the coefficient covariance matrix as
+`.vcov`, matching R. Gamma GLMs now estimate dispersion as R does, which
+changes their standard errors.
+
+### Added
+
+- **`.vcov` and `.parameter_names` on linear models, GLMs, Cox models, mixed
+  models and GAMs.** `.vcov` is the coefficient covariance matrix, with rows
+  and columns labelled by `.parameter_names`, and `standard_errors` equals
+  `sqrt(diag(vcov))` exactly. When a covariance cannot be computed, `.vcov`
+  raises `SingularMatrixError` (or `ValidationError` where a covariance does
+  not apply) instead of returning a pseudo-inverse, zeros or NaN.
+  - **Linear models** (`regression.fit`): matches R's `vcov(lm)`, including
+    weighted fits. Raises for rank-deficient, ridge-penalized and
+    zero-residual-df fits.
+  - **GLMs**: matches R's `vcov(glm)` for the gaussian, binomial (logit and
+    probit), Poisson, Gamma and inverse Gaussian families, including weighted
+    fits. Raises for rank-deficient and penalized fits.
+  - **Cox models** (`survival.coxph`): the inverse observed information, or
+    the robust sandwich estimate for `robust=True` and `cluster=` fits, as R's
+    `vcov(coxph)`. The model-based matrix of a robust fit is `.naive_vcov`.
+    Checked against R with Efron and Breslow ties, strata, clustering and
+    counting-process data. Raises when there are no events or the information
+    is singular.
+  - **Mixed models** (`mixed.lmm`, `mixed.glmm`): the fixed-effect
+    covariance. Linear mixed models match lme4's `vcov(lmer)` under REML and
+    ML. Generalized linear mixed models give the Laplace covariance at the
+    conditional mode, which is lme4's `vcov(glmer, use.hessian = FALSE)`;
+    lme4's default uses a finite-difference Hessian and can differ
+    noticeably. Raises when the fixed effects are collinear; the standard
+    errors are still reported in that case.
+  - **GAMs** (`gam.gam`): the Bayesian posterior covariance, mgcv's default
+    `vcov(gam)`, over the parametric and all smooth-basis coefficients, with
+    mgcv's labels (`s(x).1`, ...). Raises for a rank-deficient penalized fit.
+    `.covariance` is unchanged, but `.vcov` is now preferred.
+
+### Fixed
+
+- **Gamma GLM dispersion now matches R.** It was estimated as
+  `deviance / df_residual`; R uses the Pearson estimate
+  `sum(w (y - mu)^2 / mu^2) / df_residual`. For Gamma GLMs this changes
+  `.dispersion`, standard errors, Wald statistics and intervals, Cook's
+  distance and standardized residuals (standard errors by a few percent on
+  typical data). AIC and BIC are unchanged.
+
 ## 8.0.0
 
 Breaking release. Every `summary()` in the library now returns a `Summary`

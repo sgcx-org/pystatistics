@@ -399,6 +399,16 @@ pip install pystatistics[dev]
 
 ## What's New
 
+### 8.1.0 — `vcov` on regression-type models
+
+- **Coefficient covariance matrices**: linear models, GLMs, Cox models, mixed
+  models and GAMs now have `.vcov`, labelled by `.parameter_names`, matching
+  R's `vcov()` for `lm`, `glm`, `coxph`, `lmer`/`glmer` and `gam`. It raises
+  rather than returning a meaningless matrix when the fit is singular.
+- **Gamma GLMs estimate dispersion as R does** (the Pearson estimate), which
+  changes their standard errors and related statistics.
+  See the [changelog](CHANGELOG.md).
+
 ### 8.0.0 — `summary()` returns an object; `mvnmle` standard errors (breaking)
 
 - **Breaking: every `summary()` returns a `Summary` object.** Printing it shows
