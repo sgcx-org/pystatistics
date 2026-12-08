@@ -68,6 +68,7 @@ import warnings
 
 from pystatistics.core.exceptions import ValidationError
 
+from pystatistics.mice.backends._gpu_glm_prior import slope_prior_precision_t
 from pystatistics.mice.backends._gpu_linreg import (
     add_intercept,
     discrete_glm_compute_dtype,
@@ -97,21 +98,18 @@ def _log_probs(eta_nonref):
 
 
 def _penalty_diag(Xa, knr):
-    """Per-chain penalty diagonal (m, (K-1)P): the CPU ``_slope_ridge`` formula
-    ``lambda = _RIDGE * mean_slope_column_second_moment * n`` on the slope
+    """Per-chain penalty diagonal (m, (K-1)P): the CPU ``_slope_penalties``
+    weakly-informative Normal(0, 2.5^2) slope prior on Gelman units
+    (``methods/_glm_prior.py``; scale-equivariant, separation-safe) on the slope
     coordinates, zero on each class's intercept coordinate (column 0 of every
     class block — the polr precedent: unpenalised intercepts keep their score
     equations exact, so the in-sample predicted marginal equals the observed
     marginal even under separation)."""
     import torch
 
-    m, n, P = Xa.shape
-    d = knr * P
-    diag_scale = (Xa[:, :, 1:] * Xa[:, :, 1:]).sum(dim=1).mean(dim=1) / max(n, 1)
-    lam = _RIDGE * diag_scale.clamp_min(1e-12) * max(n, 1)           # (m,)
-    pen = lam[:, None].repeat(1, d)                                  # (m, d)
-    pen[:, 0::P] = 0.0
-    return pen
+    slopes = slope_prior_precision_t(Xa[:, :, 1:])                              # (m, P-1)
+    block = torch.cat([torch.zeros_like(slopes[:, :1]), slopes], dim=1)          # (m, P)
+    return block.repeat(1, knr)                                                  # (m, knr*P)
 
 
 def _multinomial_hessian(Xa, pnr, pen):

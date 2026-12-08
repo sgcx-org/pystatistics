@@ -67,6 +67,7 @@ distributionally at the GPU/FP32 tolerance tier.
 
 from __future__ import annotations
 
+from pystatistics.mice.backends._gpu_glm_prior import slope_prior_precision_t
 from pystatistics.mice.backends._gpu_linreg import (
     add_intercept,
     discrete_glm_compute_dtype,
@@ -129,19 +130,17 @@ def _penalty_terms(y, Xa):
     """Per-chain penalty diagonal ``R`` (m, k) and centre ``beta0`` (m, k),
     mirroring the CPU ``methods/logreg._fit_logistic`` exactly.
 
-    Slope penalty ``lam = _RIDGE * mean_col_second_moment * n`` — ~``_RIDGE``
-    relative to the n-scaled curvature X'WX, so it is negligible on
-    well-identified fits and only binds where the unpenalised MLE diverges
-    ((quasi-)complete separation). The intercept is anchored toward the
-    marginal logit at the small fixed strength ``_RIDGE * n`` so the baseline
-    rate is preserved, not shrunk to 0.5."""
+    Each SLOPE gets the weakly-informative Normal(0, 2.5^2) prior on Gelman et
+    al. (2008) units (``methods/_glm_prior.py``): scale-equivariant, O(1/n) on
+    well-identified fits, and a fixed strength on dummies so the fit stays
+    finite under (quasi-)complete separation. The intercept is anchored toward
+    the marginal logit at the small fixed strength ``_RIDGE * n`` so the
+    baseline rate is preserved, not shrunk to 0.5."""
     import torch
 
     m, n, k = Xa.shape
-    diag_scale = (Xa * Xa).sum(dim=1).mean(dim=1) / max(n, 1)        # (m,)
-    lam = _RIDGE * diag_scale.clamp_min(1e-12) * max(n, 1)           # (m,)
-    ridge_diag = lam[:, None].repeat(1, k)                           # (m, k)
-    ridge_diag[:, 0] = _RIDGE * max(n, 1)     # anchor intercept to marginal logit
+    intercept = torch.full((m, 1), _RIDGE * max(n, 1), dtype=Xa.dtype, device=Xa.device)
+    ridge_diag = torch.cat([intercept, slope_prior_precision_t(Xa[:, :, 1:])], dim=1)  # (m, k)
 
     pbar = y.mean(dim=1).clamp(1.0 / (n + 2.0), 1.0 - 1.0 / (n + 2.0))  # (m,)
     beta0 = torch.zeros((m, k), dtype=Xa.dtype, device=Xa.device)

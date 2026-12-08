@@ -29,7 +29,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from pystatistics.ordinal import polr
+from pystatistics.mice.methods.polr import _penalised_fit
 from pystatistics.mice.backends._gpu_polr import (
     batched_polr_newton,
     draw_natural_theta,
@@ -54,9 +54,9 @@ def _ordered_dataset(seed: int, n: int = 1200, q: int = 3, K: int = 4):
 
 
 def _fit_cpu_and_gpu(y, X, K, device, dtype):
-    """CPU ``polr`` reference fit plus the GPU batched Newton fit (one chain) on
+    """CPU ``polr`` reference fit (the MICE penalised objective) plus the GPU batched Newton fit (one chain) on
     ``device``/``dtype``. Returns ``(fit, alpha, beta, raw, L)``."""
-    fit = polr(y, X)
+    fit = _penalised_fit(y, X)  # same objective as the GPU fit (slope prior)
     y_obs = torch.tensor(y, dtype=dtype, device=device).unsqueeze(0)
     X_obs = torch.tensor(X, dtype=dtype, device=device).unsqueeze(0)
     alpha, beta, raw, L = batched_polr_newton(y_obs, X_obs, K)

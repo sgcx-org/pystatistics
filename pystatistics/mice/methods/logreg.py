@@ -17,12 +17,15 @@ from __future__ import annotations
 
 import numpy as np
 
+from pystatistics.mice.methods._glm_prior import slope_prior_precision
+
 from pystatistics.mice._encode import add_intercept
 from pystatistics.mice.methods._draw import mvn_draw
 from pystatistics.mice.methods.registry import register
 
-# Ridge on X'WX, matching the numeric path's stabiliser; also tames perfect /
-# quasi-complete separation, where the unpenalised MLE diverges.
+# Strength of the intercept's anchor toward the marginal logit (``_RIDGE * n``).
+# The slopes carry the weakly-informative prior of methods/_glm_prior.py, which
+# tames perfect / quasi-complete separation, where the unpenalised MLE diverges.
 _RIDGE = 1e-5
 _MAX_IRLS_ITER = 50
 _IRLS_TOL = 1e-8
@@ -73,14 +76,15 @@ def _fit_logistic(y: np.ndarray, X: np.ndarray):
     # — reproducing the observed marginal rather than collapsing or over-
     # dispersing. This mirrors what ``polr``'s in-objective l2 penalty achieves.
     #
-    # Ridge scale: ``_RIDGE * mean_col_second_moment * n`` on the SLOPES so it is
-    # ~_RIDGE relative to the n-scaled curvature X'WX (negligible when the fit is
-    # well identified). The intercept is penalised toward the marginal logit at a
-    # small fixed strength so the baseline rate is anchored, not shrunk to 0.5.
-    diag_scale = float(np.mean(np.sum(Xa * Xa, axis=0))) / max(n, 1)
-    lam = _RIDGE * max(diag_scale, 1e-12) * n
-    ridge = lam * np.eye(k)
-    ridge[0, 0] = _RIDGE * n  # anchor the intercept toward the marginal logit
+    # Penalty: each SLOPE gets the weakly-informative Normal(0, 2.5^2) prior on
+    # Gelman et al. (2008) units (methods/_glm_prior.py) — scale-equivariant,
+    # weak on well-identified fits, and a fixed strength on dummies so the fit
+    # stays finite under (quasi-)complete separation. The intercept is anchored
+    # toward the marginal logit at the small strength ``_RIDGE * n`` so the
+    # baseline rate is preserved, not shrunk to 0.5.
+    ridge = np.diag(np.concatenate(
+        [[_RIDGE * max(n, 1)], slope_prior_precision(Xa[:, 1:])]
+    ))
 
     pbar = float(np.clip(np.mean(y), 1.0 / (n + 2.0), 1.0 - 1.0 / (n + 2.0)))
     beta0 = np.zeros(k, dtype=np.float64)
@@ -110,7 +114,7 @@ def _fit_logistic(y: np.ndarray, X: np.ndarray):
         # first step that decreases the penalised NLL. Full steps descend on
         # well-identified fits, so those trajectories are unchanged; without
         # this the undamped iteration OSCILLATES on ill-conditioned designs
-        # (structurally-zero dummy columns dilute the mean-moment ridge) and
+        # (structurally-zero dummy columns once diluted the mean-moment ridge) and
         # stops at the cap on a wildly non-stationary iterate — measured
         # |beta| ~ 1e5 with penalised |grad| ~ 1.4e4 on GSS n=50k survey
         # columns, where the true penalised optimum has |beta| ~ 8.
