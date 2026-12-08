@@ -27,6 +27,7 @@ from scipy import stats
 
 from pystatistics.core.exceptions import ValidationError
 from pystatistics.core.result import SolutionReprMixin
+from pystatistics.core.summary import Summary
 
 
 @dataclass(frozen=True)
@@ -49,33 +50,10 @@ class DevianceTable(SolutionReprMixin):
     test: str | None
     kind: str                 # 'sequential', 'comparison', or 'drop1'
 
-    def summary(self) -> str:
-        head = {
-            'sequential': "Analysis of Deviance Table (Type I, sequential)",
-            'comparison': "Analysis of Deviance Table (model comparison)",
-            'drop1': "Single-term deletions (drop1)",
-        }[self.kind]
-        # R-style display label for the test column header; the stored
-        # ``test`` token is lowercase ('chisq'/'lrt'/'f'), but the header keeps
-        # R's capitalization ("Pr(>Chisq)" / "Pr(>F)").
-        disp = {'chisq': 'Chisq', 'lrt': 'Chisq', 'f': 'F'}.get(
-            self.test, self.test or '')
-        lines = [head, "=" * 74,
-                 f"{'Term':<22}{'Df':>5}{'Deviance':>12}{'Resid.Df':>10}"
-                 f"{'Resid.Dev':>12}"
-                 + (f"{'Stat':>10}{'Pr(>'+ disp +')':>10}"
-                    if self.test else "")]
-        for r in self.rows:
-            df = "" if r.df is None else f"{r.df:>5d}"
-            dev = "" if r.deviance is None else f"{r.deviance:>12.4f}"
-            stat = "" if r.statistic is None else f"{r.statistic:>10.4f}"
-            p = "" if r.p_value is None else f"{r.p_value:>10.4g}"
-            lines.append(
-                f"{r.term:<22}{df:>5}{dev:>12}{r.resid_df:>10d}"
-                f"{r.resid_deviance:>12.4f}"
-                + (f"{stat}{p}" if self.test else "")
-            )
-        return "\n".join(lines)
+    def summary(self) -> Summary:
+        """The table as a :class:`~pystatistics.core.summary.Summary`."""
+        from pystatistics.regression._summary import deviance_summary
+        return deviance_summary(self)
 
     def __repr__(self) -> str:
         return f"DevianceTable(kind={self.kind!r}, rows={len(self.rows)}, test={self.test!r})"

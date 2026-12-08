@@ -11,7 +11,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pystatistics.core.result import Result, SolutionReprMixin
-from pystatistics.regression._formatting import significance_stars
+from pystatistics.core.summary import Summary
 
 if TYPE_CHECKING:
     from pystatistics.regression.design import Design
@@ -317,73 +317,13 @@ class LinearSolution(SolutionReprMixin):
     def warnings(self) -> tuple[str, ...]:
         return self._result.warnings
 
-    def summary(self) -> str:
-        """Generate R-style summary output."""
-        p = len(self.coefficients)
-        names = self._names or tuple(f"B[{i}]" for i in range(p))
-        max_name_len = max(len(n) for n in names)
-        col_w = max(max_name_len + 2, 15)
+    def summary(self) -> Summary:
+        """R-style summary: coefficient and residual tables, fit statistics.
 
-        rq = np.quantile(self.residuals, [0.0, 0.25, 0.5, 0.75, 1.0])
-
-        lines = [
-            "Linear Regression Results",
-            "=" * 72,
-            f"Observations: {self._design.n}",
-            f"Predictors: {self._design.p}",
-            f"Rank: {self.rank}",
-            "",
-            "Residuals:",
-            f"  {'Min':>10s} {'1Q':>10s} {'Median':>10s} {'3Q':>10s} {'Max':>10s}",
-            f"  {rq[0]:10.4f} {rq[1]:10.4f} {rq[2]:10.4f} {rq[3]:10.4f} {rq[4]:10.4f}",
-            "",
-            "Coefficients:",
-            "-" * 72,
-            f"  {'':<{col_w}s} {'Estimate':>14s} {'Std.Error':>12s} {'t value':>10s} {'Pr(>|t|)':>12s}",
-            "-" * 72,
-        ]
-
-        for name, coef, se, t, pv in zip(
-            names, self.coefficients, self.standard_errors,
-            self.t_values, self.p_values
-        ):
-            if np.isnan(coef):
-                lines.append(f"  {name:<{col_w}s} (aliased)")
-            else:
-                se_str = f"{se:12.6f}" if not np.isnan(se) else "         NA"
-                t_str = f"{t:10.3f}" if not np.isnan(t) else "        NA"
-                pv_str = f"{pv:12.4e}" if not np.isnan(pv) else "          NA"
-                sig = significance_stars(pv)
-                lines.append(
-                    f"  {name:<{col_w}s} {coef:14.6f} {se_str} {t_str} {pv_str} {sig}"
-                )
-
-        lines.append("-" * 72)
-        lines.append("Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1")
-        lines.append("")
-        lines.append(
-            f"Residual standard error: {self.residual_std_error:.4f} on {self.df_residual} degrees of freedom"
-        )
-        lines.append(
-            f"Multiple R-squared: {self.r_squared:.6f},  "
-            f"Adjusted R-squared: {self.adjusted_r_squared:.6f}"
-        )
-
-        df_model = self.rank - 1
-        if df_model > 0 and self.df_residual > 0 and self.tss > 0:
-            from scipy import stats as sp_stats
-            f_stat = (self.r_squared / df_model) / ((1.0 - self.r_squared) / self.df_residual)
-            f_pval = sp_stats.f.sf(f_stat, df_model, self.df_residual)
-            lines.append(
-                f"F-statistic: {f_stat:.2f} on {df_model} and {self.df_residual} DF,  "
-                f"p-value: {f_pval:.4e}"
-            )
-
-        lines.append(f"Backend: {self.backend_name}")
-        if self.timing:
-            lines.append(f"Time: {self.timing.get('total_seconds', 0):.4f}s")
-
-        return "\n".join(lines)
+        See :mod:`pystatistics.regression._summary` for the table layout.
+        """
+        from pystatistics.regression._summary import linear_summary
+        return linear_summary(self)
 
     def __repr__(self) -> str:
         return (
