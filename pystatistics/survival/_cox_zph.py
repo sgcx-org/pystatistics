@@ -31,6 +31,7 @@ from scipy import stats
 
 from pystatistics.core.exceptions import ValidationError
 from pystatistics.core.result import SolutionReprMixin
+from pystatistics.core.summary import Summary
 from pystatistics.survival._cox import (
     _death_group_sums, _entry_adjustment, _reverse_cumsum,
 )
@@ -271,13 +272,7 @@ class CoxZphSolution(SolutionReprMixin):
     def transform(self) -> str:
         return self._data["transform"]
 
-    def summary(self) -> str:
-        lines = [f"Proportional-hazards test (transform: {self.transform})", ""]
-        w = max(10, max(len(nm) for nm in self.row_names))
-        lines.append(f"  {'':{w}s}  {'chisq':>10s}  {'df':>4s}  {'p':>10s}")
-        for i, nm in enumerate(self.row_names):
-            lines.append(
-                f"  {nm:>{w}s}  {self.chisq[i]:10.4f}  {int(self.df[i]):4d}  "
-                f"{self.p_values[i]:10.4g}"
-            )
-        return "\n".join(lines)
+    def summary(self) -> Summary:
+        """Per-covariate and global PH tests (see ``pystatistics.survival._summary``)."""
+        from pystatistics.survival._summary import zph_summary
+        return zph_summary(self)

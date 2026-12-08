@@ -151,7 +151,7 @@ class TestDiscreteTimeSolution:
     def test_summary(self):
         """summary() produces formatted output."""
         result = discrete_time(DT_TIME, DT_EVENT, DT_X)
-        s = result.summary()
+        s = str(result.summary())
 
         assert "discrete_time()" in s
         assert "events=" in s
@@ -191,7 +191,7 @@ class TestDiscreteTimeConvergence:
     def test_convergence_in_summary(self):
         """summary() reports the convergence line."""
         result = discrete_time(DT_TIME, DT_EVENT, DT_X, intervals=[1, 3, 5])
-        s = result.summary()
+        s = str(result.summary())
         assert "Converged:" in s
         assert "iterations" in s
 

@@ -238,7 +238,7 @@ class TestCoxPHSolution:
     def test_summary(self):
         """summary() produces R-style output."""
         result = coxph(TWO_COV_TIME, TWO_COV_EVENT, TWO_COV_X)
-        s = result.summary()
+        s = str(result.summary())
 
         assert "coxph()" in s
         assert "number of events" in s

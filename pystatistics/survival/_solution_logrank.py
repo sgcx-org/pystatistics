@@ -8,6 +8,7 @@ properties with an R-style summary() method mirroring survdiff() output.
 from __future__ import annotations
 
 from pystatistics.core.result import Result, SolutionReprMixin
+from pystatistics.core.summary import Summary
 from pystatistics.survival._common import LogRankParams
 
 
@@ -70,31 +71,10 @@ class LogRankSolution(SolutionReprMixin):
     def warnings(self) -> tuple[str, ...]:
         return self._result.warnings
 
-    def summary(self) -> str:
-        """R-style summary of log-rank test."""
-        lines = []
-        lines.append("Call: survdiff()")
-        lines.append("")
-
-        # Group table
-        lines.append(f"  {'':>12s}  {'N':>6s}  {'Observed':>10s}  {'Expected':>10s}  {'(O-E)^2/E':>10s}")
-        for i in range(self.n_groups):
-            oe = ((self.observed[i] - self.expected[i]) ** 2
-                  / self.expected[i]) if self.expected[i] > 0 else 0
-            label = str(self.group_labels[i])
-            lines.append(
-                f"  {label:>12s}  {self.n_per_group[i]:6.0f}  "
-                f"{self.observed[i]:10.1f}  {self.expected[i]:10.1f}  "
-                f"{oe:10.3f}"
-            )
-
-        lines.append("")
-        lines.append(
-            f"  Chisq= {self.statistic:.4f} on {self.df} degrees of freedom, "
-            f"p= {self.p_value:.4g}"
-        )
-
-        return "\n".join(lines)
+    def summary(self) -> Summary:
+        """R-style summary of log-rank test. (see ``pystatistics.survival._summary``)."""
+        from pystatistics.survival._summary import logrank_summary
+        return logrank_summary(self)
 
     def __repr__(self) -> str:
         return (
