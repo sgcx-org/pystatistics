@@ -270,7 +270,7 @@ class TestBootstrapSolution:
         """summary() produces readable output."""
         data = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
         result = boot(data, mean_stat, n_resamples=100, seed=42)
-        s = result.summary()
+        s = str(result.summary())
 
         assert "ORDINARY NONPARAMETRIC BOOTSTRAP" in s
         assert "t1*" in s
@@ -484,5 +484,5 @@ class TestParametricBootstrap:
             seed=42,
         )
 
-        s = result.summary()
+        s = str(result.summary())
         assert "PARAMETRIC BOOTSTRAP" in s
