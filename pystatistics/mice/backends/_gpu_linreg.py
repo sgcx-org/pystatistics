@@ -43,6 +43,7 @@ from pystatistics.core.compute.linalg import (
     batched_tri_inv_series,
     use_blocked_inverse,
 )
+from pystatistics.mice.backends._naive import is_naive
 
 # Matches the CPU ridge (methods/_ridge.py) — a tiny relative penalty keeping
 # the batched Gram matrices invertible under FP32.
@@ -183,7 +184,7 @@ def batched_bayes_linreg_draw(
     from pystatistics.core.compute.device import mps_native_kernels
 
     Xty = s.unsqueeze(-1) * (Xt @ y_obs.unsqueeze(-1))  # S X'y, (m, q+1, 1)
-    if use_blocked_inverse(L) and (
+    if use_blocked_inverse(L) and not is_naive("tri_solve") and (
         mps_native_kernels() or n_obs >= _SERIES_INV_MIN_NOBS
     ):
         Linv = batched_tri_inv_series(L)             # L^-1, matmul-series (MPS)
@@ -266,7 +267,14 @@ def _cholesky_ridged(G):
     jitter = diag.mean(dim=1).clamp_min(1.0) * 1e-8          # (m,), tensor (no .item())
     L, info = torch.linalg.cholesky_ex(Gs + jitter[:, None, None] * eye)
     ok = (info == 0) & torch.isfinite(L).flatten(1).all(dim=1)
+    # Ablation (PYSTATISTICS_MICE_NAIVE=sync): check on the host after every
+    # attempt, as the code before the sync-free rewrite did, stopping once every
+    # chain has factored. One GPU<->CPU sync per attempt; the factor returned
+    # is the same.
+    host_check = is_naive("sync")
     for _ in range(_JITTER_ESCALATIONS):
+        if host_check and bool(ok.all()):
+            break
         jitter = jitter * 100.0
         L_try, info = torch.linalg.cholesky_ex(Gs + jitter[:, None, None] * eye)
         ok_try = (info == 0) & torch.isfinite(L_try).flatten(1).all(dim=1)
