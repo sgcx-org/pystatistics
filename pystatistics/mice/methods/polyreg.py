@@ -7,9 +7,9 @@ coefficient block once from its posterior normal approximation, predicts class
 probabilities for the missing rows under the drawn coefficients, and samples a
 category per row.
 
-The fit is a **penalised Newton** with the same scale-aware slope ridge as the
-``polr`` method (``lambda = 1e-5 * mean_column_second_moment * n_obs``, slopes
-only — the per-class intercepts are unpenalised). The penalty enters the score
+The fit is a **penalised Newton** with the same weakly-informative slope prior
+as the ``logreg`` and ``polr`` methods (Normal(0, 2.5^2) on Gelman et al. 2008
+units, ``methods/_glm_prior.py``; the per-class intercepts are unpenalised). The penalty enters the score
 as well as the Hessian, so under the (quasi-)complete separation chained
 equations routinely induce the fit shrinks to a finite optimum instead of
 diverging. Before 6.1.x this method delegated to the unpenalised
@@ -36,6 +36,8 @@ import warnings
 
 import numpy as np
 
+from pystatistics.mice.methods._glm_prior import slope_prior_precision
+
 from pystatistics.core.exceptions import (
     ConvergenceError,
     NumericalError,
@@ -49,9 +51,8 @@ from pystatistics.mice.methods._draw import (
 )
 from pystatistics.mice.methods.registry import register
 
-# Same constants as the sibling categorical methods (logreg/polr): relative
-# ridge strength, Newton budget, and step tolerance.
-_RIDGE = 1e-5
+# Same constants as the sibling categorical methods (logreg/polr): Newton
+# budget and step tolerance. (Slope penalty: methods/_glm_prior.py.)
 _MAX_NEWTON_ITER = 100
 _NEWTON_TOL = 1e-8
 # Backtracking budget for the damped Newton step: 30 halvings reach ~1e-9 of
@@ -59,18 +60,12 @@ _NEWTON_TOL = 1e-8
 _MAX_HALVINGS = 30
 
 
-def _slope_ridge(X_obs: np.ndarray) -> float:
-    """Scale-aware ridge coefficient for the multinomial slopes, mirroring
-    ``methods/polr._slope_ridge`` exactly: ``lambda = _RIDGE *
-    mean_column_second_moment * n_obs`` over the slope (non-intercept) columns.
-    The mean column second moment makes it invariant to predictor scaling; the
-    ``n_obs`` factor puts it on the scale of the n-scaled information so the
-    relative penalty is ~``_RIDGE`` regardless of sample size."""
-    n_obs = X_obs.shape[0]
-    if n_obs == 0 or X_obs.shape[1] == 0:
-        return 0.0
-    diag_scale = float(np.mean(np.sum(X_obs * X_obs, axis=0))) / n_obs
-    return _RIDGE * max(diag_scale, 1e-12) * n_obs
+def _slope_penalties(X_obs: np.ndarray) -> np.ndarray:
+    """Per-slope prior precision: the weakly-informative Normal(0, 2.5^2) slope
+    prior on Gelman et al. (2008) units (``methods/_glm_prior.py``), applied to
+    every class's slope on the same predictor. Scale-equivariant, and a fixed
+    strength on dummies so separated fits stay finite."""
+    return slope_prior_precision(X_obs)
 
 
 def _log_probs(eta_nr: np.ndarray) -> np.ndarray:
@@ -131,9 +126,9 @@ def _fit_multinomial(y: np.ndarray, Xa: np.ndarray, K: int):
             f"Need n > (K-1)*P = {d}."
         )
 
-    lam = _slope_ridge(Xa[:, 1:])
-    pen = np.full(d, lam, dtype=np.float64)
-    pen[0::P] = 0.0  # per-class intercepts unpenalised (polr precedent)
+    # Per-class block layout [intercept, slopes...]; intercepts unpenalised
+    # (polr precedent), slopes penalised per coefficient.
+    pen = np.tile(np.concatenate([[0.0], _slope_penalties(Xa[:, 1:])]), K - 1)
 
     y_onehot = np.zeros((n, K), dtype=np.float64)
     y_onehot[np.arange(n), y] = 1.0
@@ -148,7 +143,7 @@ def _fit_multinomial(y: np.ndarray, Xa: np.ndarray, K: int):
     def pen_nll(b: np.ndarray) -> float:
         logp = _log_probs(Xa @ b.T)
         return float(-logp[np.arange(n), y].sum()
-                     + 0.5 * lam * np.sum(b[:, 1:] * b[:, 1:]))
+                     + 0.5 * float(np.sum(pen * b.ravel() * b.ravel())))
 
     f0 = pen_nll(beta)
     for _ in range(_MAX_NEWTON_ITER):

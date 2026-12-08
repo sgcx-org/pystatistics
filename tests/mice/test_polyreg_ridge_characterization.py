@@ -192,21 +192,41 @@ class TestWellIdentifiedMatchesWellPosedAnswer:
 
 
 class TestSeparatedImputationSane:
-    """End-to-end on the separated fixture: the imputed marginal stays in the
-    neighbourhood of the observed 92/6/2 split instead of relocating — the
-    user-visible symptom the calibration fixes."""
+    """End-to-end on the separated fixture: the class is a deterministic recode
+    of the dummies, so the imputations must reproduce it instead of relocating
+    rows into classes they cannot belong to.
 
-    def test_imputed_marginal_near_observed(self):
+    Note on the fixture: ``_separated_nominal(seed=0)`` and the missingness mask
+    below both consume ``default_rng(0)``'s uniform stream, so a row is missing
+    iff u < 0.25 and class 0 iff u < 0.92 — every missing row is class 0. The
+    observed marginal (~89/8/3) is therefore NOT the right target for the
+    imputed marginal; the true missing classes are. An earlier version of this
+    test compared against the observed marginal and passed only because an
+    over-dispersed draw scattered ~10% of these rows into impossible classes."""
+
+    def test_imputations_reproduce_deterministic_recode(self):
         y, X, K = _separated_nominal(seed=0)
         rng = np.random.default_rng(0)
         mis = rng.random(len(y)) < 0.25
-        pooled = np.zeros(K)
+        agree = []
         for chain_seed in range(8):
             imp = PolyregMethod().impute(
                 y[~mis].astype(float), X[~mis], X[mis],
                 np.random.default_rng(chain_seed),
             )
-            pooled += np.bincount(np.rint(imp).astype(int), minlength=K)
-        pooled /= pooled.sum()
-        tv = 0.5 * float(np.abs(pooled - _observed_marginal(y[~mis], K)).sum())
-        assert tv < 0.10, f"TV(imputed, observed) = {tv:.4f} ({pooled})"
+            agree.append(float((np.rint(imp).astype(int) == y[mis]).mean()))
+        assert min(agree) > 0.95, f"agreement with true classes per chain: {agree}"
+
+    def test_rare_classes_recovered_when_missing(self):
+        """Independent missingness (a different stream), so the missing rows
+        include the rare classes: each is still imputed from its dummy."""
+        y, X, K = _separated_nominal(seed=0)
+        mis = np.random.default_rng(12345).random(len(y)) < 0.25
+        assert np.bincount(y[mis], minlength=K).min() > 0
+        imp = PolyregMethod().impute(
+            y[~mis].astype(float), X[~mis], X[mis], np.random.default_rng(1)
+        )
+        for k in range(K):
+            rows = y[mis] == k
+            acc = float((np.rint(imp[rows]).astype(int) == k).mean())
+            assert acc > 0.8, f"class {k}: {acc:.3f} of its rows imputed correctly"

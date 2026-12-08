@@ -9,13 +9,17 @@ the other columns differently), so we solve ``m`` independent linear systems at
 once with batched kernels. This path is shared by the CUDA and MPS devices.
 
 Posterior draw (identical model to the CPU path), via a single Cholesky of the
-ridged Gram ``G = X'X + ridge`` — no matrix inverse, no ``eigh``:
+ridged Gram ``G = X'X + rho*Diag(X'X)`` — a per-coefficient, scale-equivariant
+ridge (``methods/_ridge.py``) — factored in equilibrated coordinates. With
+``S = Diag(X'X)^{-1/2}`` and ``Gt = S X'X S + rho I`` (unit-scale diagonal,
+condition number at most ``1 + n_params/rho`` however the columns are scaled),
+``G^{-1} = S Gt^{-1} S``. No matrix inverse, no ``eigh``:
 
-    G = L L'                                          batched Cholesky
-    beta_hat = G^{-1} X'y = L^{-T} L^{-1} X'y         forward + back substitution
+    Gt = L L'                                         batched Cholesky
+    beta_hat = S L^{-T} L^{-1} S X'y                  forward + back substitution
     df       = max(n_obs - n_params, 1)               integer, shared by chains
     sigma*   = sqrt( RSS / chi2(df) )                 chi2 = sum of df squared N(0,1)
-    beta*    = beta_hat + sigma* * (L^{-T} z)         A = L^{-T}, A A' = G^{-1}
+    beta*    = beta_hat + sigma* * (S L^{-T} z)       A = S L^{-T}, A A' = G^{-1}
 
 Applying ``L^{-1}`` is device-split via the shared dispatch in
 ``core.compute.linalg``: on MPS (whose triangular-solve kernels are ~100-300x
@@ -39,10 +43,11 @@ from pystatistics.core.compute.linalg import (
     batched_tri_inv_series,
     use_blocked_inverse,
 )
+from pystatistics.mice.backends._naive import is_naive
 
-# Matches the CPU ridge (methods/_linreg.py) — a tiny relative penalty keeping
+# Matches the CPU ridge (methods/_ridge.py) — a tiny relative penalty keeping
 # the batched Gram matrices invertible under FP32.
-_DEFAULT_RIDGE = 1e-5
+from pystatistics.mice.methods._ridge import DEFAULT_RIDGE as _DEFAULT_RIDGE
 
 # Speculative jitter-escalation budget for _cholesky_ridged: ×100 per try from
 # 1e-8·scale reaches 1e-2·scale — one spare decade past the measured fp32
@@ -106,6 +111,20 @@ def discrete_glm_compute_dtype(device, out_dtype):
     return out_dtype if device.type == "mps" else torch.float64
 
 
+def column_sumsq_safe_t(X, floor: float = 0.0):
+    """Batched column sums of squares ``d_c`` (m, k) of ``X`` (m, n, k), with
+    structurally-zero columns replaced by the per-chain mean — the torch mirror
+    of ``methods/_ridge.column_sumsq_safe``. ``floor`` bounds the fallback below
+    so an all-zero design still yields a strictly positive value."""
+    import torch
+
+    d = (X * X).sum(dim=1)                                          # (m, k)
+    fallback = d.mean(dim=1, keepdim=True).clamp_min(
+        max(floor, torch.finfo(X.dtype).tiny)
+    )
+    return torch.where(d > 0, d, fallback)
+
+
 def batched_bayes_linreg_draw(
     y_obs,
     X_obs,
@@ -123,10 +142,13 @@ def batched_bayes_linreg_draw(
     gen : torch.Generator
         Sole randomness source, on the same device as the tensors.
     ridge : float
-        Relative ridge penalty on the diagonal of X'X.
+        Relative ridge ``rho``: coefficient ``c`` is penalised by
+        ``rho * (X'X)_cc`` (per coefficient, scale-equivariant).
     """
     import torch
 
+    if not ridge > 0.0:
+        raise ValueError(f"ridge must be > 0, got {ridge}")
     Xa = add_intercept(X_obs)                       # (m, n_obs, q+1)
     m, n_obs, n_params = Xa.shape
     dtype, device = Xa.dtype, Xa.device
@@ -134,15 +156,16 @@ def batched_bayes_linreg_draw(
     Xt = Xa.transpose(1, 2)                          # (m, q+1, n_obs)
     XtX = Xt @ Xa                                    # (m, q+1, q+1)
 
-    diag = torch.diagonal(XtX, dim1=1, dim2=2)       # (m, q+1)
-    diag_mean = diag.mean(dim=1).clamp_min(torch.finfo(dtype).tiny)  # (m,)
+    # Equilibrate: s_c = d_c^{-1/2}, Gt = S X'X S + rho I (see module doc).
+    s = torch.rsqrt(column_sumsq_safe_t(Xa))         # (m, q+1)
     eye = torch.eye(n_params, dtype=dtype, device=device)
-    G = XtX + ridge * diag_mean[:, None, None] * eye  # ridged Gram, SPD (ridge>0)
+    G = s[:, :, None] * XtX * s[:, None, :] + ridge * eye  # equilibrated ridged Gram
 
-    # Factor the ridged Gram once: G = L L'. We need beta_hat = G^-1 X'y and the
-    # posterior factor A = L^-T (A A' = G^-1) — never the dense inverse, never
-    # solve/inv/eigh. The Cholesky is sync-free; degenerate (collinear) input is
-    # caught by the backend's end-of-sweep non-finite guard, not a per-step check.
+    # Factor the equilibrated Gram once: Gt = L L'. We need
+    # beta_hat = S Gt^-1 S X'y and the posterior factor A = S L^-T — never the
+    # dense inverse, never solve/inv/eigh. The Cholesky is sync-free; degenerate
+    # (collinear) input is caught by the backend's end-of-sweep non-finite
+    # guard, not a per-step check.
     L = _cholesky_ridged(G)                          # (m, q+1, q+1) lower
     Lt = L.transpose(1, 2)
 
@@ -160,8 +183,8 @@ def batched_bayes_linreg_draw(
     # On CUDA/CPU triangular solves are fast — both keep solve_triangular.
     from pystatistics.core.compute.device import mps_native_kernels
 
-    Xty = Xt @ y_obs.unsqueeze(-1)                   # (m, q+1, 1)
-    if use_blocked_inverse(L) and (
+    Xty = s.unsqueeze(-1) * (Xt @ y_obs.unsqueeze(-1))  # S X'y, (m, q+1, 1)
+    if use_blocked_inverse(L) and not is_naive("tri_solve") and (
         mps_native_kernels() or n_obs >= _SERIES_INV_MIN_NOBS
     ):
         Linv = batched_tri_inv_series(L)             # L^-1, matmul-series (MPS)
@@ -177,6 +200,10 @@ def batched_bayes_linreg_draw(
         )                                            # (m, q+1, 2)
         beta_hat = upper[..., 0]                      # (m, q+1)
         Az = upper[..., 1]                           # (m, q+1)
+
+    # Back from equilibrated coordinates: beta_hat = S (.), A z = S (.).
+    beta_hat = s * beta_hat
+    Az = s * Az
 
     resid = y_obs - (Xa @ beta_hat.unsqueeze(-1)).squeeze(-1)  # (m, n_obs)
     rss = (resid * resid).sum(dim=1)                 # (m,)
@@ -196,7 +223,7 @@ def _cholesky_ridged(G):
     """Lower Cholesky of each ridged Gram in the batch — sync-free, with
     per-chain jitter escalation and an explicit fail-loud poison.
 
-    ``G = X'X + ridge·mean·I`` (ridge > 0) is positive definite in exact
+    ``G`` (an equilibrated ridged Gram, or a ridged GLM Hessian) is positive definite in exact
     arithmetic. We symmetrize and add a *tiny* unconditional jitter
     (``1e-8·scale``, three orders below the ridge, so statistically negligible)
     to absorb FP32 rounding, then factor with ``cholesky_ex``.
@@ -240,7 +267,14 @@ def _cholesky_ridged(G):
     jitter = diag.mean(dim=1).clamp_min(1.0) * 1e-8          # (m,), tensor (no .item())
     L, info = torch.linalg.cholesky_ex(Gs + jitter[:, None, None] * eye)
     ok = (info == 0) & torch.isfinite(L).flatten(1).all(dim=1)
+    # Ablation (PYSTATISTICS_MICE_NAIVE=sync): check on the host after every
+    # attempt, as the code before the sync-free rewrite did, stopping once every
+    # chain has factored. One GPU<->CPU sync per attempt; the factor returned
+    # is the same.
+    host_check = is_naive("sync")
     for _ in range(_JITTER_ESCALATIONS):
+        if host_check and bool(ok.all()):
+            break
         jitter = jitter * 100.0
         L_try, info = torch.linalg.cholesky_ex(Gs + jitter[:, None, None] * eye)
         ok_try = (info == 0) & torch.isfinite(L_try).flatten(1).all(dim=1)

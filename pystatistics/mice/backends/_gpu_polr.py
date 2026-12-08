@@ -57,6 +57,7 @@ from __future__ import annotations
 
 from pystatistics.core.exceptions import ValidationError
 
+from pystatistics.mice.backends._gpu_glm_prior import slope_prior_precision_t
 from pystatistics.mice.backends._gpu_linreg import discrete_glm_compute_dtype
 from pystatistics.mice.backends._gpu_spd import apply_inv_factor_T, solve_spd
 
@@ -192,16 +193,16 @@ def _cat_logprobs(alpha, eta, K):
 def _nll_per_chain(params, y_obs, X_obs, K, slope_ridge):
     """Per-chain penalised NLL, shape (m,). ``params`` (m, (K-1)+q).
 
-    ``slope_ridge`` (m,) is the per-chain objective ridge coefficient. The
-    penalty ``0.5 * lambda_m * ||beta_m||^2`` is added on the SLOPES only
-    (thresholds unpenalised), mirroring the CPU ``polr`` objective ridge in
-    ``methods/polr.py`` (``cumulative_negloglik`` adds ``0.5*ridge*beta@beta``).
+    ``slope_ridge`` (m, q) is the per-chain, per-slope objective ridge. The
+    penalty ``0.5 * sum_c lambda_mc * beta_mc^2`` is added on the SLOPES only
+    (thresholds unpenalised), mirroring the CPU ``polr`` slope prior in
+    ``methods/polr.py`` (``methods/_glm_prior.py``).
 
     This is the single source of truth for the optimisation objective: the
     Newton gradient/Hessian differentiate its sum (in ``_grad_and_hessian``) and
     the line search compares it per chain, so the damped step is accepted against
     exactly the objective the step minimises. Differentiating the sum contributes
-    ``lambda_m * beta_m`` to chain ``m``'s gradient and ``lambda_m`` to its
+    ``lambda_mc * beta_mc`` to chain ``m``'s gradient and ``lambda_mc`` to its
     beta-block Hessian diagonal, so the slope-penalty curvature flows into the
     observed Hessian (and hence ``L`` / the posterior covariance) via autograd,
     exactly as the penalised CPU fit."""
@@ -212,14 +213,14 @@ def _nll_per_chain(params, y_obs, X_obs, K, slope_ridge):
     eta = (X_obs @ beta.unsqueeze(-1)).squeeze(-1)                  # (m, n)
     logp = _cat_logprobs(_raw_to_alpha(raw), eta, K)               # (m, n, K)
     logp_y = torch.gather(logp, 2, y_obs.to(torch.int64).unsqueeze(-1)).squeeze(-1)
-    penalty = 0.5 * slope_ridge * (beta * beta).sum(dim=1)         # (m,) slopes only
+    penalty = 0.5 * (slope_ridge * beta * beta).sum(dim=1)         # (m,) slopes only
     return -logp_y.sum(dim=1) + penalty
 
 
 def _grad_and_hessian(params, y_obs, X_obs, K, slope_ridge):
     """Exact batched gradient (m, P), observed Hessian (m, P, P) and per-chain
     objective ``f0`` (m,) via P+1 backward passes (chains independent -> one
-    backward per Hessian row covers all chains). ``slope_ridge`` (m,) is threaded
+    backward per Hessian row covers all chains). ``slope_ridge`` (m, q) is threaded
     into the penalised NLL so the gradient and Hessian both include the
     objective-ridge curvature. ``f0`` is the same forward pass the gradient
     differentiates, returned (detached) so the line search reuses it instead of
@@ -352,14 +353,12 @@ def batched_polr_newton(y_obs, X_obs, n_classes):
     # mean over predictors of the per-column second moment, sum_i X_ij^2.
     second_moment = (X_obs * X_obs).sum(dim=1).mean(dim=1)          # (m,)
     ridge_diag = _RIDGE * second_moment.clamp_min(1e-12) / max(n, 1)  # Hessian-solve ridge (m,)
-    # Scale-aware objective ridge on the SLOPES, mirroring the CPU
-    # ``methods/polr._slope_ridge`` exactly: lambda = _RIDGE * max(diag_scale,
-    # 1e-12) * n_obs with diag_scale = second_moment / n_obs. The n_obs factor
-    # cancels algebraically but is kept explicit so the formula reads as the CPU
-    # one and stays correct if either side changes. This penalises the
-    # proportional-odds slopes so the MLE stays finite under (quasi-)complete
-    # separation; complementary to ``ridge_diag`` above (solve stability only).
-    slope_ridge = _RIDGE * (second_moment / max(n, 1)).clamp_min(1e-12) * max(n, 1)  # (m,)
+    # Objective penalty on the SLOPES, mirroring the CPU ``methods/polr`` fit
+    # exactly: the weakly-informative Normal(0, 2.5^2) slope prior on Gelman
+    # units (methods/_glm_prior.py; scale-equivariant, separation-safe). It
+    # keeps the proportional-odds MLE finite under (quasi-)complete separation;
+    # complementary to ``ridge_diag`` above (solve stability only).
+    slope_ridge = slope_prior_precision_t(X_obs)                     # (m, q)
     eye = torch.eye(P, dtype=dtype, device=device)
 
     # FP32 cannot reach the fp64 step tolerance: the damped update stalls at the

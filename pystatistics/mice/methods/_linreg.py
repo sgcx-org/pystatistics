@@ -6,12 +6,13 @@ Given observed ``(y, X)``, this draws one sample from the Bayesian posterior of
 a Gaussian linear model under the standard non-informative prior, exactly as R's
 ``mice:::.norm.draw`` does:
 
-    beta_hat   = (X'X + ridge)^{-1} X'y                  (ridge for stability)
+    beta_hat   = (X'X + rho*Diag(X'X))^{-1} X'y          (ridge for stability)
     df         = max(n_obs - n_params, 1)
     sigma*     = sqrt( RSS / chisq(df) )                 (posterior draw of sd)
     beta*      = beta_hat + sigma* * L z,  z ~ N(0, I)   (posterior draw of beta)
 
-where ``L L' = (X'X + ridge)^{-1}``. ``norm`` uses ``beta*`` and ``sigma*`` to
+where ``L L' = (X'X + rho*Diag(X'X))^{-1}``. The ridge is per coefficient and
+therefore scale-equivariant (see ``methods/_ridge.py``). ``norm`` uses ``beta*`` and ``sigma*`` to
 draw new responses; ``pmm`` uses ``beta_hat`` for the observed fitted values and
 ``beta*`` for the missing ones (matchtype=1, R's default).
 
@@ -29,10 +30,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-# Matches R mice's default ``ridge`` — a tiny penalty that keeps X'X invertible
-# when predictors are collinear or n_obs is small, without materially biasing
-# well-conditioned fits.
-_DEFAULT_RIDGE = 1e-5
+from pystatistics.mice.methods._ridge import DEFAULT_RIDGE as _DEFAULT_RIDGE
+from pystatistics.mice.methods._ridge import column_sumsq_safe
 
 
 @dataclass(frozen=True)
@@ -69,19 +68,26 @@ def bayes_linreg_draw(
     rng : numpy.random.Generator
         Sole randomness source.
     ridge : float
-        Ridge penalty added to the diagonal of X'X (default matches R mice).
+        Relative ridge ``rho``: coefficient ``c`` is penalised by
+        ``rho * (X'X)_cc`` (default matches R mice).
     """
     Xa = _add_intercept(X_obs)
     n_obs, n_params = Xa.shape
 
+    if not ridge > 0.0:
+        raise ValueError(f"ridge must be > 0, got {ridge}")
     XtX = Xa.T @ Xa
-    # Ridge scaled by the mean diagonal magnitude so it is a relative penalty,
-    # robust across predictors on very different scales.
-    diag_mean = float(np.mean(np.diag(XtX))) if n_params > 0 else 1.0
-    XtX_ridge = XtX + ridge * diag_mean * np.eye(n_params)
+    # Per-coefficient ridge ``rho * Diag(X'X)`` (scale-equivariant; see
+    # methods/_ridge.py), solved in equilibrated coordinates. With
+    # S = Diag(d)^{-1/2}, the ridged Gram is G = S^{-1} (S X'X S + rho I) S^{-1},
+    # so G^{-1} = S Gt^{-1} S with Gt = S X'X S + rho I, a matrix with unit-scale
+    # diagonal whose condition number is at most 1 + n_params/rho regardless of
+    # how the columns are scaled.
+    s = 1.0 / np.sqrt(column_sumsq_safe(Xa))
+    Gt = (s[:, None] * XtX * s[None, :]) + ridge * np.eye(n_params)
 
-    V = np.linalg.inv(XtX_ridge)
-    beta_hat = V @ (Xa.T @ y_obs)
+    Vt = np.linalg.inv(Gt)
+    beta_hat = s * (Vt @ (s * (Xa.T @ y_obs)))
 
     resid = y_obs - Xa @ beta_hat
     rss = float(resid @ resid)
@@ -94,8 +100,8 @@ def bayes_linreg_draw(
         chi = np.finfo(float).tiny
     sigma_draw = float(np.sqrt(rss / chi)) if rss > 0 else 0.0
 
-    # Posterior draw of beta: beta_hat + sigma * L z, L L' = V.
-    L = _safe_cholesky(V)
+    # Posterior draw of beta: beta_hat + sigma * L z, L L' = V = S Vt S.
+    L = s[:, None] * _safe_cholesky(Vt)
     z = rng.standard_normal(n_params)
     beta_draw = beta_hat + sigma_draw * (L @ z)
 

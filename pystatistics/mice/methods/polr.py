@@ -30,6 +30,7 @@ and renormalises, so sampling stays valid.
 from __future__ import annotations
 
 import warnings
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -43,6 +44,7 @@ from pystatistics.mice.methods._draw import (
     mvn_draw,
     sample_categories,
 )
+from pystatistics.mice.methods._glm_prior import PRIOR_SCALE, slope_units
 from pystatistics.mice.methods.registry import register
 
 # Relative ridge on the slope coefficients, mirroring the logreg/polyreg
@@ -51,12 +53,18 @@ from pystatistics.mice.methods.registry import register
 # extreme categories perfectly ordered by a numeric covariate); the unpenalised
 # proportional-odds slopes then diverge, L-BFGS-B runs to max_iter, and the fit
 # is rejected for a predictor-blind marginal draw. The penalty
-# 0.5 * lambda * ||beta||^2 keeps the fit finite and predictor-aware. It is
-# scaled by the predictor cross-product magnitude AND by n so that, relative to
-# the n-scaled likelihood curvature, it stays ~_RIDGE (negligible) in
-# well-identified directions while bounding the runaway in separated ones — the
-# latter is what lets L-BFGS-B converge in tens of iterations instead of 200.
-_RIDGE = 1e-5
+# 0.5 * sum_c lambda_c * beta_c^2 keeps the fit finite and predictor-aware.
+# lambda_c is the weakly-informative Normal(0, 2.5^2) slope prior on Gelman et
+# al. (2008) units (methods/_glm_prior.py): scale-equivariant, O(1/n) on
+# well-identified slopes, and a fixed strength on dummies so separated fits
+# stay finite (which is what lets L-BFGS-B converge in tens of iterations
+# instead of 200).
+#
+# ``ordinal.polr`` takes a single scalar ``l2``, so the per-slope prior is
+# applied exactly by fitting on predictors expressed in Gelman units,
+# ``X~_c = X_c / s_c``, with ``l2 = 1/tau^2``: the penalty 0.5*||beta~||^2/tau^2
+# equals 0.5*sum_c (s_c/tau)^2 beta_c^2 with beta_c = beta~_c / s_c, and the
+# linear predictor X~ beta~ = X beta.
 
 # Investigated (not a bug): the secondary issue-#8 claim that this ridge
 # over-shrinks the dominant slope and over-disperses imputations on quasi-
@@ -70,19 +78,34 @@ _RIDGE = 1e-5
 # behaviour lives in ``tests/mice/test_polr_ridge_characterization.py``.
 
 
-def _slope_ridge(X_obs: np.ndarray) -> float:
-    """Scale-aware ridge coefficient for the proportional-odds slopes.
+@dataclass(frozen=True)
+class PenalisedPolrFit:
+    """Penalised proportional-odds MLE in the ORIGINAL predictor coordinates."""
 
-    ``lambda = _RIDGE * mean_column_second_moment * n_obs``. The mean column
-    second moment makes it invariant to predictor scaling; the ``n_obs`` factor
-    puts it on the same scale as the (n-scaled) likelihood information so the
-    relative penalty is ~``_RIDGE`` regardless of sample size.
-    """
-    n_obs = X_obs.shape[0]
-    if n_obs == 0 or X_obs.shape[1] == 0:
-        return 0.0
-    diag_scale = float(np.mean(np.sum(X_obs * X_obs, axis=0))) / n_obs
-    return _RIDGE * max(diag_scale, 1e-12) * n_obs
+    threshold_values: np.ndarray   # (K-1,)
+    coefficients: np.ndarray       # (q,) slopes on the original columns
+    vcov: np.ndarray               # (K-1+q, K-1+q), order [thresholds, slopes]
+
+
+def _penalised_fit(y: np.ndarray, X: np.ndarray) -> PenalisedPolrFit:
+    """The MICE ``polr`` fit: proportional-odds posterior mode under the
+    weakly-informative Normal(0, 2.5^2) slope prior on Gelman units.
+
+    Fitted on ``X / s`` with ``l2 = 1/tau^2`` (see the note above), then mapped
+    back: ``beta = beta~ / s`` and ``vcov = J vcov~ J`` with
+    ``J = Diag(1, ..., 1, 1/s)``. Raises whatever ``ordinal.polr`` raises."""
+    from pystatistics.ordinal import polr as fit_polr
+
+    X = np.asarray(X, dtype=np.float64)
+    units = slope_units(X)
+    fit = fit_polr(y, X / units, l2=1.0 / PRIOR_SCALE**2)
+    alpha = np.asarray(fit.threshold_values, dtype=np.float64)
+    J = np.concatenate([np.ones(alpha.shape[0]), 1.0 / units])
+    return PenalisedPolrFit(
+        threshold_values=alpha,
+        coefficients=np.asarray(fit.coefficients, dtype=np.float64) / units,
+        vcov=J[:, None] * np.asarray(fit.vcov, dtype=np.float64) * J[None, :],
+    )
 
 
 class PolrMethod:
@@ -98,7 +121,6 @@ class PolrMethod:
         X_mis: np.ndarray,
         rng: np.random.Generator,
     ) -> np.ndarray:
-        from pystatistics.ordinal import polr as fit_polr
         from pystatistics.ordinal._likelihood import _cumulative_probs_vectorized
         from pystatistics.regression.families import LogitLink
 
@@ -115,9 +137,8 @@ class PolrMethod:
         # genuinely degenerate sub-problems (e.g. n_obs < n_params); with the
         # ridge it should essentially never fire. Rule-1 documented exception:
         # not silent, and local (the next sweep retries the full model).
-        ridge = _slope_ridge(X_obs)
         try:
-            fit = fit_polr(y, X_obs, l2=ridge)
+            fit = _penalised_fit(y, X_obs)
         except (
             ConvergenceError,
             NumericalError,
