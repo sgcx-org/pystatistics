@@ -9,19 +9,36 @@ from pystatistics.core.exceptions import ValidationError
 from pystatistics.mvnmle._objectives._pattern_grouping import (
     group_rows_by_pattern,
 )
+from pystatistics.mvnmle.design import array_and_names, default_names
 from typing import List, Tuple, Optional, Dict, Any
 from dataclasses import dataclass
 
 
 @dataclass
 class PatternInfo:
-    """Information about a single missingness pattern."""
+    """Information about a single missingness pattern.
+
+    ``observed_indices`` / ``missing_indices`` are column positions;
+    ``observed_variables`` / ``missing_variables`` are the same columns by
+    name (``variable_names`` holds the names of all columns of the data).
+    """
     pattern_id: int
     observed_indices: np.ndarray
     missing_indices: np.ndarray
     n_cases: int
     data: np.ndarray
     pattern_vector: np.ndarray
+    variable_names: Tuple[str, ...] = ()
+
+    @property
+    def observed_variables(self) -> Tuple[str, ...]:
+        """Names of the variables this pattern observes."""
+        return tuple(self.variable_names[j] for j in self.observed_indices)
+
+    @property
+    def missing_variables(self) -> Tuple[str, ...]:
+        """Names of the variables this pattern leaves missing."""
+        return tuple(self.variable_names[j] for j in self.missing_indices)
 
     @property
     def n_observed(self) -> int:
@@ -72,7 +89,9 @@ class PatternSummary:
         return "\n".join(lines)
 
 
-def identify_missingness_patterns(data: np.ndarray) -> List[PatternInfo]:
+def identify_missingness_patterns(
+    data: np.ndarray, names: Optional[Tuple[str, ...]] = None
+) -> List[PatternInfo]:
     """
     Identify and extract all unique missingness patterns in the data.
 
@@ -84,6 +103,8 @@ def identify_missingness_patterns(data: np.ndarray) -> List[PatternInfo]:
     ----------
     data : np.ndarray
         Data matrix with missing values as np.nan
+    names : tuple of str, optional
+        Variable names, one per column; ``x0, x1, ...`` when omitted.
 
     Returns
     -------
@@ -95,6 +116,13 @@ def identify_missingness_patterns(data: np.ndarray) -> List[PatternInfo]:
         variable 0 most significant).
     """
     n_obs = data.shape[0]
+    if names is None:
+        names = default_names(data.shape[1])
+    if len(names) != data.shape[1]:
+        raise ValidationError(
+            f"names has {len(names)} entries but the data have "
+            f"{data.shape[1]} columns"
+        )
     groups = group_rows_by_pattern(data)
 
     patterns = []
@@ -107,6 +135,7 @@ def identify_missingness_patterns(data: np.ndarray) -> List[PatternInfo]:
             n_cases=group.n_obs,
             data=group.data,
             pattern_vector=pattern_vector,
+            variable_names=tuple(names),
         ))
 
     patterns.sort(key=lambda p: (-p.n_cases, tuple(p.pattern_vector.tolist())))
@@ -118,7 +147,7 @@ def identify_missingness_patterns(data: np.ndarray) -> List[PatternInfo]:
     return patterns
 
 
-def analyze_patterns(data) -> List[PatternInfo]:
+def analyze_patterns(data, *, names=None) -> List[PatternInfo]:
     """
     Analyze missingness patterns in the data.
 
@@ -126,17 +155,17 @@ def analyze_patterns(data) -> List[PatternInfo]:
     ----------
     data : array-like
         Data matrix with missing values as np.nan.
-        Can be NumPy array or pandas DataFrame.
+        Can be NumPy array or pandas DataFrame; a DataFrame's column labels
+        become the variable names.
+    names : sequence of str, optional
+        Variable names for array input (must match a DataFrame's columns).
 
     Returns
     -------
     List[PatternInfo]
         Patterns sorted by frequency (most common first).
     """
-    if hasattr(data, 'values'):
-        data_array = np.asarray(data.values, dtype=float)
-    else:
-        data_array = np.asarray(data, dtype=float)
+    data_array, names = array_and_names(data, names)
 
     if data_array.ndim != 2:
         raise ValidationError("Data must be 2-dimensional")
@@ -147,7 +176,7 @@ def analyze_patterns(data) -> List[PatternInfo]:
     if data_array.shape[1] < 1:
         raise ValidationError("Data must have at least one variable")
 
-    return identify_missingness_patterns(data_array)
+    return identify_missingness_patterns(data_array, names)
 
 
 def pattern_summary(patterns: List[PatternInfo],

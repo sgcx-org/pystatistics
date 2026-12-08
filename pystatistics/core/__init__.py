@@ -19,6 +19,7 @@ from pystatistics.core.exceptions import (
     SingularMatrixError,
     NotPositiveDefiniteError,
     ConvergenceError,
+    ConvergenceWarning,
 )
 
 __all__ = [
@@ -38,4 +39,5 @@ __all__ = [
     "SingularMatrixError",
     "NotPositiveDefiniteError",
     "ConvergenceError",
+    "ConvergenceWarning",
 ]
