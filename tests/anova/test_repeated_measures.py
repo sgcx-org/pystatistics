@@ -159,7 +159,7 @@ class TestRMSummary:
     def test_summary_contains_key_info(self, rm_within_3):
         y, subj, cond = rm_within_3
         result = anova_rm(y, subj, within={'condition': cond})
-        text = result.summary()
+        text = str(result.summary())
         assert 'Repeated-Measures ANOVA' in text
         assert 'condition' in text
         assert 'Mauchly' in text

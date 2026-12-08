@@ -192,7 +192,7 @@ class TestOneWayMetadata:
     def test_summary_contains_key_info(self, oneway_balanced):
         y, group = oneway_balanced
         result = anova_oneway(y, group)
-        text = result.summary()
+        text = str(result.summary())
         assert 'Analysis of Variance' in text
         assert 'group' in text
         assert 'Residuals' in text
