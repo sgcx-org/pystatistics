@@ -27,7 +27,9 @@ Each step forms the penalised multinomial block Hessian
 
 over the ``K-1`` non-reference classes (class-major block layout matching
 ``coef.ravel()``), and solves ``H delta = grad`` via ``cholesky_ex`` + the shared
-device-split SPD apply (matmul-series inverse on MPS). Each step is damped by a
+device-split SPD apply (matmul-series inverse on MPS). A chain whose FP32 factor
+fails is refactored from a host-FP64 recompute of its Hessian
+(``_factor_hessian``; the MPS matmul misread can corrupt one chain's Hessian). Each step is damped by a
 per-chain halving line search on the penalised NLL — the CPU method's damping
 ported verbatim. This is load-bearing, exactly as in the polr Newton: the
 UNPENALISED intercept block loses its curvature when the logits saturate (W ->
@@ -132,6 +134,53 @@ def _multinomial_hessian(Xa, pnr, pen):
             if k != j:
                 H[:, k * P:(k + 1) * P, j * P:(j + 1) * P] = block.transpose(1, 2)
     return H + torch.diag_embed(pen)
+
+
+def _factor_hessian(Xa, pnr, pen):
+    """Lower Cholesky of the penalised multinomial Hessian, with a host-FP64
+    recompute for any chain whose device factor failed.
+
+    ``_cholesky_ridged`` absorbs ordinary FP32 rounding indefiniteness with
+    jitter up to ``1e-2*scale`` and returns an all-NaN factor beyond that. On
+    MPS that NaN factor is not always a degenerate design: the allocator-state
+    matmul misread (docs/GPU_NOTES.md, "MPS strided-matmul buffer corruption")
+    can hand the factorization a Hessian that is wrong by several percent of
+    scale for ONE chain (the buffer tail, chain m-1), while the same inputs
+    recomputed moments later give the correct PD matrix. Measured on an M2
+    Max under torch 2.14.1 (which ``mps_misread_status`` classifies as
+    'mitigated'), BRFSS n=50k, m=20: chain 19's ``marital`` Hessian carried a
+    block-tiled error of ~41 (lambda_min -61 vs the true +0.22, diagonal mean
+    2.4e3) at every Newton iteration of one sweep step. The chain froze at its
+    start, its final factor was NaN, and the end-of-sweep guard refused the
+    whole run (most runs of that cell on that machine).
+
+    The remedy recomputes exactly those chains' Hessians on the host in
+    float64 from the same (intact) inputs and factors them there. That is the
+    correct matrix whatever caused the device failure (misread or genuine
+    FP32 accumulation). A genuinely degenerate Hessian still fails in FP64 and
+    keeps its NaN factor for the guard (Rule 1). Chains whose device factor
+    succeeded are untouched, so stable problems are bit-identical. Only FP32
+    factors are checked (CUDA runs these fits in FP64, see
+    ``discrete_glm_compute_dtype``). The check costs one host sync per Newton
+    iteration, next to the loop's existing ``converged.all()`` and
+    line-search syncs."""
+    import torch
+
+    L = _cholesky_ridged(_multinomial_hessian(Xa, pnr, pen))
+    if L.dtype == torch.float64:
+        return L
+    bad = ~torch.isfinite(L).flatten(1).all(dim=1)
+    if not bool(bad.any()):
+        return L
+    idx = torch.nonzero(bad).flatten()
+    # Move to the host first, then widen: MPS cannot hold float64.
+    H64 = _multinomial_hessian(
+        Xa[idx].cpu().to(torch.float64),
+        pnr[idx].cpu().to(torch.float64),
+        pen[idx].cpu().to(torch.float64),
+    )
+    L64 = _cholesky_ridged(H64).to(device=L.device, dtype=L.dtype)
+    return L.index_copy(0, idx.to(L.device), L64)
 
 
 def _pen_nll(beta, y_onehot, Xa, pen):
@@ -239,7 +288,7 @@ def batched_multinomial_newton(y_onehot, Xa, n_classes):
             (Xa.transpose(1, 2) @ resid).transpose(1, 2).reshape(m, d)
             - pen * beta.reshape(m, d)
         ).unsqueeze(-1)                                             # (m, d, 1)
-        L = _cholesky_ridged(_multinomial_hessian(Xa, pnr, pen))
+        L = _factor_hessian(Xa, pnr, pen)
         delta = solve_spd(L, grad).squeeze(-1)                      # (m, d)
         # An fp32 device solve can transiently return a non-finite step (as in
         # the polr/logreg Newton). Zero it so it can never poison ``beta`` —
@@ -270,7 +319,7 @@ def batched_multinomial_newton(y_onehot, Xa, n_classes):
 
     eta_nr = Xa @ beta.transpose(1, 2)
     pnr = _log_probs(eta_nr).exp()[:, :, :knr]
-    L = _cholesky_ridged(_multinomial_hessian(Xa, pnr, pen))
+    L = _factor_hessian(Xa, pnr, pen)
     return beta, L
 
 
