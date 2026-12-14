@@ -20,3 +20,10 @@
   chain (BRFSS n=50k, m=20, `marital`), which made GPU MICE fail with
   "non-finite imputations" in most runs of that cell. Tests:
   `tests/mice/test_gpu_polyreg_refactor.py`.
+- **mice (GPU, MPS): the survey-scale MPS warning is back on for torch 2.14.**
+  `mps_misread_status()` now classifies every 2.14 build as `'affected'`
+  (2.15+ remains `'mitigated'`, which has not been verified on a real
+  survey-scale run). Torch 2.14.1 passed the canary but still corrupted the real
+  BRFSS n=50k run on an M2 Max. The warning no longer recommends installing a
+  newer torch as a remedy. README known-issue note, `docs/GPU_NOTES.md` and
+  the release checklist are updated to match.

@@ -181,18 +181,24 @@ def mps_native_kernels() -> bool:
     return (major, minor) >= (2, 13)
 
 
-# First torch build verified free of the MPS allocator-state matmul misread on
-# the production-shaped fixture (docs/GPU_NOTES.md, "MPS strided-matmul buffer
-# corruption"): the 2.14 nightly built the day after pytorch #187441 landed
-# (2026-06-23, "[MPS] Bucket large allocations to bound caching-allocator
-# reserved memory"). Bisected 2026-08-13: 2.14.0.dev20260622 corrupts,
-# 2.14.0.dev20260624 is clean. NOTE #187441 is a memory-footprint change, not
-# a correctness fix — the misreading kernel path was likely never fixed, only
-# starved of the buffer placements that trigger it — so "mitigated", never
-# "fixed", and the mice canary (pystatistics.mice.diagnostics) remains the
-# ground truth for any given torch/macOS combination.
-_MPS_MISREAD_MITIGATED_MINOR = (2, 14)
-_MPS_MISREAD_MITIGATED_NIGHTLY = 20260624
+# First torch minor NOT known to carry the MPS allocator-state matmul misread
+# (docs/GPU_NOTES.md, "MPS strided-matmul buffer corruption").
+#
+# History: the 2026-08-13 bisect put the boundary at the 2.14 nightly built the
+# day after pytorch #187441 landed (2026-06-23, "[MPS] Bucket large allocations
+# to bound caching-allocator reserved memory"): 2.14.0.dev20260622 corrupted
+# the production-shaped fixture, 2.14.0.dev20260624 did not. That boundary was
+# REFUTED on 2026-12-09: on an M2 Max under stable torch 2.14.1 (canary
+# 'clean'), the real BRFSS n=50k MICE run misread chain 19's polyreg Hessian
+# dozens of times per run (block-tiled error ~8-41 on a diagonal of 2.4e3,
+# lambda_min -61 vs the true +0.22; the same tensors recomputed moments later
+# were correct). #187441 is a memory-footprint change, not a correctness fix:
+# it starved the fixture of the triggering placements without fixing the
+# kernel path. So every 2.14 build is 'affected'. 2.15+ stays 'mitigated' only
+# because it has not been shown to corrupt; it has NOT been verified against
+# a real survey-scale workload, and the mice canary
+# (pystatistics.mice.diagnostics) gives evidence, never proof.
+_MPS_MISREAD_MITIGATED_MINOR = (2, 15)
 
 
 def mps_misread_status() -> str:
@@ -202,15 +208,15 @@ def mps_misread_status() -> str:
     allocations, measured as ~1 wrong-but-finite chain fit in 20 at n=50k.
 
     Returns ``'affected'`` or ``'mitigated'`` (never "fixed" — see the
-    boundary constants above). Classification, verified per version on the
-    production fixture (2026-08-13, M2 Max):
+    boundary constant above). Classification:
 
     * anything up to 2.13.x -> ``'affected'`` (2.7.1-2.12.1 and stable 2.13.0
-      all corrupt; a hypothetical 2.13.x cherry-pick would be misclassified
-      conservatively — run the canary to override by evidence).
-    * 2.14 nightlies -> ``'affected'`` before dev20260624, else mitigated.
-    * 2.14 stable/rc and later -> ``'mitigated'`` (the 2.14 release branch,
-      cut 2026-08-11, contains #187441; nightly 2.15.0.dev20260813 verified).
+      all corrupt the production fixture, 2026-08-13, M2 Max).
+    * every 2.14 build (nightly, rc, stable) -> ``'affected'``: 2.14.1 misread
+      a real BRFSS n=50k MICE run on an M2 Max (2026-12-09), even though the
+      2.14 line no longer corrupts the fixture.
+    * 2.15 and later -> ``'mitigated'`` (not shown to corrupt; unverified on a
+      real survey-scale workload).
     * unparseable -> ``'affected'`` (conservative: the failure this guards is
       silent wrong numbers, so unknown must warn).
 
@@ -220,19 +226,10 @@ def mps_misread_status() -> str:
 
     import torch
 
-    m = re.match(
-        r"^(\d+)\.(\d+)\.(\d+)(?:\.dev(\d{8}))?", str(torch.__version__)
-    )
+    m = re.match(r"^(\d+)\.(\d+)\.(\d+)", str(torch.__version__))
     if m is None:
         return "affected"
     major_minor = (int(m.group(1)), int(m.group(2)))
-    nightly = m.group(4)
     if major_minor < _MPS_MISREAD_MITIGATED_MINOR:
         return "affected"
-    if major_minor == _MPS_MISREAD_MITIGATED_MINOR and nightly is not None:
-        return (
-            "mitigated"
-            if int(nightly) >= _MPS_MISREAD_MITIGATED_NIGHTLY
-            else "affected"
-        )
     return "mitigated"

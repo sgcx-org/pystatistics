@@ -414,6 +414,23 @@ venvs on the same machine:
   workload/size profile, or a future allocator change, could resurface it —
   which is why the canary below stays part of release validation even on
   "clean" torch versions.
+- **2.14 REFUTED as mitigated (2026-12-09).** Exactly that happened: on
+  Powerhouse (M2 Max, stable torch 2.14.1, canary `'clean'` at 9.5e-6), the
+  real BRFSS n=50k MICE run (m=20, maxit=10, seed 20260617) misread chain
+  19's polyreg Hessian for `marital` 44-99 times per run. The misread error
+  was ~8-41, tiled identically over all 25 class blocks and not symmetric,
+  against a diagonal mean of 2.4e3. It took lambda_min to -30...-61 (true value
+  +0.22), past the 1e-2*scale jitter ceiling, so the factor came back NaN and
+  the end-of-sweep guard refused most runs ("non-finite imputations",
+  pystatistics 8.1.0-8.2.1 alike). Recomputing the same tensors moments later
+  in the same process gave the correct PD matrix (error 0.08), and a
+  fresh-process replay of the dumped inputs was finite on MPS, CPU fp32 and
+  CPU fp64. CUDA and the M5 Pro's MPS never failed. Consequences:
+  `mps_misread_status()` now classifies every 2.14 build as 'affected' (2.15+
+  stays 'mitigated', unverified on real survey-scale runs), and polyreg
+  recomputes a failed fp32 factor's Hessian on the host in fp64
+  (`_gpu_polyreg._factor_hessian`). That recovers the *detectable* misreads
+  only: wrong-but-PD Hessians and misread gradients stay silent.
 - **Saved-tensor replay proves state-dependence:** the exact fp32 tensors
   that produce error 51.3 in-process compute cleanly (4.8e-1 on scale ~400,
   normal fp32) in a fresh process on 2.12.1, 2.13.0, AND nightly. The
@@ -436,11 +453,10 @@ venvs on the same machine:
    (`mice/backends/gpu.py::_warn_if_mps_misread`, classifier
    `core.compute.device.mps_misread_status`): `backend='gpu'` on MPS at
    n >= 20,000 warns when the installed torch classifies 'affected'
-   (<= 2.13.x, or a 2.14 nightly < dev20260624). Installing a 'mitigated'
-   torch (2.14 line, or nightly >= 2.14.0.dev20260624) silences it — that
-   IS the supported opt-in path for users who need MPS-at-scale before the
-   fixed stable ships (documented in the README known-issue note, with the
-   no-promises pre-release caveat). Status is 'mitigated', never 'fixed'.
+   (<= 2.14.x since 2026-12-09; previously <= 2.13.x or a 2.14 nightly
+   < dev20260624). A 'mitigated' torch (2.15+) silences it, but 2.15 is
+   unverified on real survey-scale runs, so the README now recommends only
+   `backend='cpu'` or CUDA at scale. Status is 'mitigated', never 'fixed'.
 3. **Empirical canary** (`pystatistics.mice.diagnostics.mps_matmul_canary`):
    fits the production fixture on MPS and CPU (fp32) and compares per-chain
    (~3 s). Measured verdicts: 'corrupted' with max deviation 42.9 on torch

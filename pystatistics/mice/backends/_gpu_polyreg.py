@@ -147,8 +147,8 @@ def _factor_hessian(Xa, pnr, pen):
     can hand the factorization a Hessian that is wrong by several percent of
     scale for ONE chain (the buffer tail, chain m-1), while the same inputs
     recomputed moments later give the correct PD matrix. Measured on an M2
-    Max under torch 2.14.1 (which ``mps_misread_status`` classifies as
-    'mitigated'), BRFSS n=50k, m=20: chain 19's ``marital`` Hessian carried a
+    Max under torch 2.14.1 (classified 'mitigated' until this finding),
+    BRFSS n=50k, m=20: chain 19's ``marital`` Hessian carried a
     block-tiled error of ~41 (lambda_min -61 vs the true +0.22, diagonal mean
     2.4e3) at every Newton iteration of one sweep step. The chain froze at its
     start, its final factor was NaN, and the end-of-sweep guard refused the
