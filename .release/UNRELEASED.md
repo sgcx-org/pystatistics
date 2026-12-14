@@ -27,3 +27,13 @@
   BRFSS n=50k run on an M2 Max. The warning no longer recommends installing a
   newer torch as a remedy. README known-issue note, `docs/GPU_NOTES.md` and
   the release checklist are updated to match.
+- **mice (GPU, MPS): logreg refactors suspicious FP32 Gram factors from a
+  host-FP64 recompute** (`_gpu_logreg._factor_gram`). The penalised logistic
+  Gram is positive definite, so an FP32 chain that fails to factor on the first
+  try has a wrong device copy (FP32 accumulation, or the MPS matmul misread).
+  Before, Levenberg-Marquardt damping escalated until that wrong matrix
+  factored, which gave a finite but distorted fit and a too-narrow posterior,
+  invisible to every guard. Those chains now get the exact FP64 factor. Chains
+  that factor on the first try are bit-identical, and CUDA/CPU (FP64) are
+  unaffected. Chains that previously needed FP32 damping draw slightly
+  differently (more accurately). Tests: `tests/mice/test_gpu_logreg_refactor.py`.

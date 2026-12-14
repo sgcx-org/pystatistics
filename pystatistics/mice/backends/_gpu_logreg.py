@@ -99,7 +99,7 @@ def _ridged_gram(Xa, w, ridge_diag):
     return XtWX + torch.diag_embed(ridge_diag)
 
 
-def _pd_gram_cholesky(G):
+def _pd_gram_cholesky(G, *, return_escalated=False):
     """Lower Cholesky of the penalised Gram with per-chain Levenberg-Marquardt
     escalation — the polr ``_pd_cholesky``, reused verbatim.
 
@@ -123,7 +123,53 @@ def _pd_gram_cholesky(G):
     m, k = G.shape[0], G.shape[1]
     eye = torch.eye(k, dtype=G.dtype, device=G.device)
     zero = torch.zeros(m, dtype=G.dtype, device=G.device)
-    return _pd_cholesky(G, zero, eye)
+    return _pd_cholesky(G, zero, eye, return_escalated=return_escalated)
+
+
+def _factor_gram(Xa, w, ridge_diag):
+    """Lower Cholesky of the penalised Gram ``X'WX + R``, with a host-FP64
+    recompute for every FP32 chain that did not factor on the first try.
+
+    The penalised Gram is positive definite in exact arithmetic, so a first-try
+    failure in FP32 means its device copy is wrong. There are two causes.
+    Ordinary FP32 accumulation error at survey n can exceed a diluted ridge
+    floor (the 6.1.3 GSS case). On MPS, the allocator-state matmul misread
+    (docs/GPU_NOTES.md) can hand back a Gram that is wrong by several percent
+    of scale for one chain. That was measured on an M2 Max under torch 2.14.1
+    in the polyreg Hessian, lambda_min -61 vs the true +0.22 (see
+    ``_gpu_polyreg._factor_hessian``); this Gram is built by the same kind of
+    transposed batched matmul. ``_pd_gram_cholesky`` escalates Levenberg-
+    Marquardt damping up to ~1e7 until such a matrix factors, which for a
+    misread Gram silently factors the WRONG matrix plus heavy damping: a
+    distorted Newton step and a posterior draw that is far too narrow.
+
+    Those chains are therefore refactored from their Gram recomputed on the
+    host in float64 from the same (intact) inputs. That is the correct matrix
+    whatever caused the failure; FP64 damping still applies if it is singular,
+    and a NaN input keeps its non-finite factor for the end-of-sweep guard
+    (Rule 1). Chains that factor on the first try are bit-identical to before.
+    Chains that used to need FP32 damping now get the exact FP64 factor instead
+    of a damped one, a slightly different (more accurate) draw. FP64 Grams
+    (CUDA/CPU, see ``discrete_glm_compute_dtype``) are not rechecked. The check
+    costs one host sync per IRLS iteration, next to the loop's existing
+    ``converged.all()`` and line-search syncs."""
+    import torch
+
+    G = _ridged_gram(Xa, w, ridge_diag)
+    if G.dtype == torch.float64:
+        return _pd_gram_cholesky(G)
+    L, escalated = _pd_gram_cholesky(G, return_escalated=True)
+    if not bool(escalated.any()):
+        return L
+    idx = torch.nonzero(escalated).flatten()
+    # Move to the host first, then widen: MPS cannot hold float64.
+    G64 = _ridged_gram(
+        Xa[idx].cpu().to(torch.float64),
+        w[idx].cpu().to(torch.float64),
+        ridge_diag[idx].cpu().to(torch.float64),
+    )
+    L64 = _pd_gram_cholesky(G64).to(device=L.device, dtype=L.dtype)
+    return L.index_copy(0, idx.to(L.device), L64)
 
 
 def _penalty_terms(y, Xa):
@@ -253,7 +299,7 @@ def batched_logistic_irls(y, Xa):
             Xa.transpose(1, 2) @ (y - p).unsqueeze(-1)
             - (ridge_diag * (beta - beta0)).unsqueeze(-1)
         )                                                          # (m, k, 1)
-        L = _pd_gram_cholesky(_ridged_gram(Xa, w, ridge_diag))
+        L = _factor_gram(Xa, w, ridge_diag)
         delta = solve_spd(L, grad).squeeze(-1)                     # (m, k)
         # An fp32 device solve can transiently return a non-finite step (as in
         # the polr Newton). Zero it so it can never poison ``beta``; the line
@@ -291,7 +337,7 @@ def batched_logistic_irls(y, Xa):
     eta = (Xa @ beta.unsqueeze(-1)).squeeze(-1).clamp(-_ETA_CLIP, _ETA_CLIP)
     p = torch.sigmoid(eta)
     w = (p * (1.0 - p)).clamp_min(_W_FLOOR)
-    L = _pd_gram_cholesky(_ridged_gram(Xa, w, ridge_diag))
+    L = _factor_gram(Xa, w, ridge_diag)
     return beta, L
 
 
