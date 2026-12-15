@@ -30,6 +30,8 @@ from pystatistics.mice.backends._gpu_polr import _pd_cholesky
 
 def _devices() -> list[str]:
     devs = ["cpu"]
+    if torch.cuda.is_available():
+        devs.append("cuda")
     if bool(getattr(torch.backends, "mps", None)) and torch.backends.mps.is_available():
         devs.append("mps")
     return devs
