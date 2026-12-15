@@ -31,10 +31,11 @@ def _has_mps() -> bool:
 
 
 class TestMisreadClassifier:
-    """The version table encodes exactly what the 2026-08-13 bisect verified:
-    everything through 2.13.x corrupts; the mitigation entered the 2.14
-    nightlies at dev20260624 (pytorch #187441 landed 2026-06-23; dev20260622
-    corrupts, dev20260624 is clean) and is in the 2.14 release branch."""
+    """The version table: everything through 2.13.x corrupts the production
+    fixture (2026-08-13 bisect). The 2.14 line stopped corrupting the fixture
+    (pytorch #187441) but stable 2.14.1 still misread a real BRFSS n=50k MICE
+    run on an M2 Max (2026-12-09), so every 2.14 build is affected. 2.15+
+    has not been shown to corrupt."""
 
     @pytest.mark.parametrize(
         "version, expected",
@@ -47,13 +48,12 @@ class TestMisreadClassifier:
             # conservative: the guarded failure is silent wrong numbers.
             ("2.13.1", "affected"),
             ("2.14.0.dev20260622", "affected"),
-            ("2.14.0.dev20260624", "mitigated"),
-            ("2.14.0.dev20260801", "mitigated"),
-            # Release-branch builds (rc / a0+git) contain #187441 (branch cut
-            # 2026-08-11).
-            ("2.14.0", "mitigated"),
-            ("2.14.0rc1", "mitigated"),
-            ("2.14.1", "mitigated"),
+            # #187441 hides the bug from the fixture but not from real runs.
+            ("2.14.0.dev20260624", "affected"),
+            ("2.14.0.dev20260801", "affected"),
+            ("2.14.0", "affected"),
+            ("2.14.0rc1", "affected"),
+            ("2.14.1", "affected"),
             ("2.15.0.dev20260813", "mitigated"),
             ("2.15.0", "mitigated"),
             ("2.16.0.dev20270101", "mitigated"),
@@ -81,7 +81,7 @@ class TestMisreadWarning:
             gpu_backend._warn_if_mps_misread("mps", 50_000)
 
     def test_silent_on_mitigated_torch(self, monkeypatch):
-        monkeypatch.setattr(torch, "__version__", "2.14.0")
+        monkeypatch.setattr(torch, "__version__", "2.15.0")
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             gpu_backend._warn_if_mps_misread("mps", 50_000)

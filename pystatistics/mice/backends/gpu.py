@@ -65,9 +65,9 @@ def _warn_if_mps_misread(device_type: str, n: int) -> None:
     A doc note alone would leave the failure silent at the point of use
     (Rule 1: the wrong thing must be loud); this cannot be an error because
     moderate-n MPS results are validated and users may knowingly accept the
-    risk. Not raised for 'mitigated' torch builds — installing one (the
-    2.14+ line, or a nightly >= 2.14.0.dev20260624) is the supported opt-in
-    path to silence it.
+    risk. Not raised for 'mitigated' torch builds (2.15+, not shown to
+    corrupt but unverified on a real survey-scale workload). Every 2.14 build
+    warns: 2.14.1 misread a real BRFSS n=50k run on an M2 Max (2026-12-09).
     """
     if device_type != "mps" or n < _MPS_MISREAD_WARN_N:
         return
@@ -80,11 +80,11 @@ def _warn_if_mps_misread(device_type: str, n: int) -> None:
             f"silently wrong GPU results at this scale (an upstream torch "
             f"bug in MPS memory management, measured as ~1 corrupted chain "
             f"in 20 at n=50,000). Results may be wrong without any error. "
-            f"Remedies: use backend='cpu', run on CUDA, or install torch "
-            f">= 2.14 (pre-release: a nightly >= 2.14.0.dev20260624), where "
-            f"the corruption no longer reproduces. To test your own "
-            f"machine/torch combination, run "
-            f"pystatistics.mice.diagnostics.mps_matmul_canary().",
+            f"Remedies: use backend='cpu' or run on CUDA. "
+            f"pystatistics.mice.diagnostics.mps_matmul_canary() tests your "
+            f"machine/torch combination, but a 'clean' verdict is evidence, "
+            f"not proof: torch 2.14.1 passed it and still corrupted a real "
+            f"n=50,000 run.",
             UserWarning,
             stacklevel=3,
         )

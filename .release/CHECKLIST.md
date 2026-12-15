@@ -22,11 +22,12 @@ permanent cruft with a warning. Do this as its own commit before the release bum
    KMP_DUPLICATE_LIB_OK=TRUE python -c "from pystatistics.mice.diagnostics import mps_matmul_canary; print(mps_matmul_canary())"
    ```
 
-   `'corrupted'` on the release machine's torch is expected on torch <= 2.13
-   and means MPS-at-scale benchmark numbers from this machine/torch must not
-   be published; `'clean'` on a torch >= 2.14 line is the precondition for
-   trusting any new MPS survey-scale results. Drop this step when the fixed
-   stable torch becomes the required minimum.
+   `'corrupted'` means MPS-at-scale benchmark numbers from this machine/torch
+   must not be published. `'clean'` is necessary but NOT sufficient: torch
+   2.14.1 on the M2 Max was `'clean'` and still misread the real BRFSS n=50k
+   run (2026-12-09). Also confirm that survey-scale MPS runs complete and agree
+   with CUDA. Drop this step when a fixed stable torch becomes the required
+   minimum.
 
 1. **Sanity check:** `python .release/release.py --status`
 

@@ -80,7 +80,7 @@ _MAX_BACKTRACK = 50
 _MAX_LM_TRIES = 14
 
 
-def _pd_cholesky(H, base_diag, eye):
+def _pd_cholesky(H, base_diag, eye, *, return_escalated=False):
     """Lower Cholesky of a Hessian made positive definite by per-chain
     Levenberg-Marquardt damping, batched over the leading dim.
 
@@ -101,7 +101,12 @@ def _pd_cholesky(H, base_diag, eye):
     Newton and the factor is the true observed information used for the vcov
     draw — so well-conditioned fits (and the #5/#6/#7 vcov) are unchanged. A
     chain that never reaches PD keeps its last (non-finite) factor, which
-    propagates to the imputation and trips the backend's non-finite guard."""
+    propagates to the imputation and trips the backend's non-finite guard.
+
+    With ``return_escalated=True`` it also returns the (m,) mask of chains that
+    did NOT factor on the first try (damped above the base, or never PD), for
+    callers that refactor those chains another way (logreg's host-FP64
+    recompute). The factor itself is identical either way."""
     import torch
 
     m = H.shape[0]
@@ -112,6 +117,7 @@ def _pd_cholesky(H, base_diag, eye):
     done = torch.zeros(m, dtype=torch.bool, device=H.device)
     L_out = torch.zeros_like(Hs)
     L_last = L_out
+    first_ok = None
     for _ in range(_MAX_LM_TRIES):
         L_try, info = torch.linalg.cholesky_ex(Hs + mu[:, None, None] * eye)
         ok = (info == 0) & torch.isfinite(L_try).flatten(1).all(dim=1)
@@ -119,11 +125,16 @@ def _pd_cholesky(H, base_diag, eye):
         L_out = torch.where(newly[:, None, None], L_try, L_out)
         done = done | newly
         L_last = L_try
+        if first_ok is None:
+            first_ok = ok
         if bool(done.all()):
             break
         mu = torch.where(done, mu, mu * 10.0)
     # Chains that never reached PD keep their last factor (non-finite -> guard).
-    return torch.where(done[:, None, None], L_out, L_last)
+    L = torch.where(done[:, None, None], L_out, L_last)
+    if return_escalated:
+        return L, ~first_ok
+    return L
 
 
 # Upper clamp on the raw log-gap parameters before ``exp`` in the raw->threshold
