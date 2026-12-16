@@ -398,6 +398,14 @@ pip install pystatistics[dev]
 
 ## What's New
 
+### 8.2.2 — more reliable GPU MICE on Apple Silicon
+
+- **Fixes intermittent GPU MICE failures on Apple GPUs** for large data with
+  categorical columns ("non-finite imputations"), caused by occasional wrong
+  results from PyTorch's MPS backend. Affected fits are recomputed in double
+  precision; CUDA and CPU results are unchanged.
+  See the [changelog](CHANGELOG.md).
+
 ### 8.2.1 — faster CPU MICE
 
 - **Fixes a slowdown in 8.2.0**: CPU `norm`/`pmm` imputation was 8–13% slower

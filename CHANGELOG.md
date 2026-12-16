@@ -1,5 +1,33 @@
 # Changelog
 
+## 8.2.2
+
+### Fixed
+
+- **GPU MICE on Apple GPUs no longer fails intermittently on large
+  categorical problems.** On some Apple Silicon machines (seen on an M2 Max
+  with torch 2.14.1), PyTorch's MPS backend occasionally returns a wrong
+  matrix product. When that hit the multinomial (`polyreg`) step, MICE
+  stopped with "GPU MICE produced non-finite imputations"; on a 50,000-row
+  public survey extract this happened in most runs. A `polyreg` or `logreg`
+  fit whose single-precision factorization fails is now recomputed in double
+  precision on the CPU, and the run completes. Fits that factor normally are
+  unchanged bit for bit, a genuinely degenerate model still raises, and CUDA
+  and CPU results are unaffected.
+- **`logreg` on Apple GPUs no longer hides a corrupted fit.** Previously a
+  single-precision logistic fit that failed to factor was damped until it did,
+  which could give a finite but distorted fit with too-narrow uncertainty and
+  no warning. Those fits now get the exact double-precision factor, so their
+  draws can differ slightly from 8.2.1's (they are more accurate).
+
+### Changed
+
+- **The survey-scale warning for Apple GPUs applies to torch 2.14 again.**
+  `mps_misread_status()` now reports every torch 2.14 build as `'affected'`,
+  because torch 2.14.1 can still return wrong products at survey scale even
+  when the `mps_matmul_canary()` check passes. The warning no longer suggests
+  upgrading torch as a remedy.
+
 ## 8.2.1
 
 ### Fixed
