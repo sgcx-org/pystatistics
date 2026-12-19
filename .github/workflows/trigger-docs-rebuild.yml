@@ -1,30 +1,48 @@
-# Copy this file into .github/workflows/ in both the pystatistics and
-# pystatsbio repos. It fires a repository_dispatch event to the sgcx
-# repo on every push to main, which triggers a docs rebuild.
+# Ask the sgcx website to rebuild its API docs after a release reaches PyPI.
 #
-# Requires a repository secret named SGCX_DISPATCH_TOKEN containing a
-# GitHub personal access token (classic) with `repo` scope on sgcx-org/sgcx.
-# Create one at: https://github.com/settings/tokens
-# Then add it as a secret in each library repo's Settings → Secrets.
+# Runs when this repository's "Build, test & publish wheels" workflow completes. It acts only
+# when that run was for a published GitHub release and succeeded, i.e. the new
+# version is on PyPI; pushes, pull requests and failed publishes send nothing.
+# The dispatch names the package and version, and sgcx-org/sgcx's
+# rebuild-docs.yml builds the docs from that PyPI release and its tag. sgcx
+# also checks PyPI daily, so a missed dispatch only delays the docs.
+#
+# Needs the repository secret SGCX_DISPATCH_TOKEN: a GitHub token allowed to
+# send repository_dispatch to sgcx-org/sgcx (classic: repo scope). If it
+# expires or is revoked, this workflow fails (and GitHub emails) instead of
+# passing silently.
 
 name: Trigger website docs rebuild
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "**.py"          # only when Python source changes
-      - "docs/**"        # or when Sphinx source changes
+  workflow_run:
+    workflows: ["Build, test & publish wheels"]
+    types: [completed]
 
 jobs:
   trigger:
+    if: >-
+      github.event.workflow_run.event == 'release' &&
+      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
-      - name: Dispatch docs-rebuild to sgcx repo
+      - name: Dispatch docs-rebuild to sgcx-org/sgcx
+        env:
+          TAG: ${{ github.event.workflow_run.head_branch }}
+          TOKEN: ${{ secrets.SGCX_DISPATCH_TOKEN }}
         run: |
-          curl -s -X POST \
-            -H "Accept: application/vnd.github.v3+json" \
-            -H "Authorization: token ${{ secrets.SGCX_DISPATCH_TOKEN }}" \
+          VERSION="${TAG#v}"
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+(\.[0-9]+)*([a-z0-9.+-]*)?$'; then
+            echo "Release tag '$TAG' does not look like v<version>; not dispatching."
+            exit 1
+          fi
+          if [ -z "$TOKEN" ]; then
+            echo "SGCX_DISPATCH_TOKEN is not set."
+            exit 1
+          fi
+          curl --fail-with-body -sS -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $TOKEN" \
             https://api.github.com/repos/sgcx-org/sgcx/dispatches \
-            -d '{"event_type":"docs-rebuild"}'
-          echo "Triggered docs rebuild on sgcx-org/sgcx"
+            -d "{\"event_type\":\"docs-rebuild\",\"client_payload\":{\"package\":\"pystatistics\",\"version\":\"$VERSION\"}}"
+          echo "Asked sgcx-org/sgcx to rebuild the docs for pystatistics $VERSION."
