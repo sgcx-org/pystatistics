@@ -203,7 +203,7 @@ class TestImputeIgnoresRowOrder:
 
                 dev = device.split("-")[1]
                 gen = torch.Generator(device=dev).manual_seed(0)
-                t = lambda a: torch.tensor(  # noqa: E731
+                t = lambda a, dev=dev: torch.tensor(  # noqa: E731
                     a, dtype=torch.float32, device=dev
                 )[None]
                 out = gpu_pmm_impute(t(yo), t(xo), t(xm), gen)[0].cpu().numpy()

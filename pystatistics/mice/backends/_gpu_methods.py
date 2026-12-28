@@ -18,8 +18,8 @@ from pystatistics.mice.backends._gpu_linreg import (
     batched_bayes_linreg_draw,
 )
 from pystatistics.mice.backends._gpu_logreg import gpu_logreg_impute
-from pystatistics.mice.backends._gpu_polyreg import gpu_polyreg_impute
 from pystatistics.mice.backends._gpu_polr import gpu_polr_impute
+from pystatistics.mice.backends._gpu_polyreg import gpu_polyreg_impute
 from pystatistics.mice.backends._naive import is_naive
 
 
