@@ -34,4 +34,6 @@
   its draws up to floating-point rounding.
 - `pmm` is slower: on 20 predictors with 20% missing (m = 20, 10 iterations),
   about 2–9% on the CPU, and about 1.9 s against 1.2 s at n = 5,000 on an Apple
-  GPU.
+  GPU. On an RTX 5070 Ti, `backend='gpu'` takes 0.25 s against 0.20 s at
+  n = 5,000, 0.36 s against 0.31 s at n = 20,000 and 0.83 s against 0.77 s at
+  n = 50,000; `backend='gpu_fp64'` is 2–9% slower.
