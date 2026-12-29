@@ -88,6 +88,19 @@ def _check_cf1_gate(random_factor: NDArray, use_fp64: bool,
         )
 
 
+def _cholesky_factor_solve(L, B):
+    """``(L L')⁻¹ B`` for a lower Cholesky factor ``L`` (M×M) and ``B`` (M×k).
+
+    Two triangular solves rather than ``torch.cholesky_solve``: that operator
+    has no MPS kernel in some supported torch releases (2.11 raises
+    ``NotImplementedError``), whereas ``solve_triangular`` runs on-device on
+    CUDA and MPS alike. It is the same substitution, at the same accuracy.
+    """
+    import torch
+    fwd = torch.linalg.solve_triangular(L, B, upper=False)
+    return torch.linalg.solve_triangular(L.transpose(0, 1), fwd, upper=True)
+
+
 def _solve_torch(theta, Wt, Xt, yt, reml, eye_M):
     """One GRM solve at fixed θ on-device; returns a dict of torch tensors."""
     import torch
@@ -106,8 +119,8 @@ def _solve_torch(theta, Wt, Xt, yt, reml, eye_M):
         )
     a = ZL.transpose(0, 1) @ yt.unsqueeze(1)      # (M, 1)
     B = ZL.transpose(0, 1) @ Xt                   # (M, p)
-    m_y = torch.cholesky_solve(a, L)              # (M, 1)
-    Wm = torch.cholesky_solve(B, L)               # (M, p)
+    m_y = _cholesky_factor_solve(L, a)            # (M, 1)
+    Wm = _cholesky_factor_solve(L, B)             # (M, p)
     RtR = Xt.transpose(0, 1) @ Xt - B.transpose(0, 1) @ Wm
     rhs = Xt.transpose(0, 1) @ yt.unsqueeze(1) - B.transpose(0, 1) @ m_y
     try:
@@ -117,7 +130,7 @@ def _solve_torch(theta, Wt, Xt, yt, reml, eye_M):
             "GRM fixed-effects system (X'V⁻¹X) is singular — collinear "
             "covariates in X. Remove redundant columns."
         )
-    beta = torch.cholesky_solve(rhs, RX)          # (p, 1)
+    beta = _cholesky_factor_solve(RX, rhs)        # (p, 1)
     u = (m_y - Wm @ beta).squeeze(1)              # (M,)
     genetic = ZL @ u                              # (n,)
     resid = yt - Xt @ beta.squeeze(1) - genetic

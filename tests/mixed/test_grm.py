@@ -193,6 +193,39 @@ class TestGRMGpu:
             assert abs(rg.heritability - rc.heritability) < 1e-5
 
 
+@pytest.mark.parametrize("reml", [True, False])
+@pytest.mark.parametrize("theta", [0.0, 0.3, 1.0, 30.0])
+def test_torch_solve_matches_cpu_reference_at_fixed_theta(theta, reml):
+    """The torch solve is the CPU reference solve, op for op. Run on the torch
+    CPU device in float64 so it needs no GPU and holds to fp64 precision."""
+    torch = pytest.importorskip("torch")
+    from pystatistics.mixed._grm_cpu import grm_solve_cpu
+    from pystatistics.mixed.backends.grm_gpu import _solve_torch
+    y, X, W = _gen(400, 120, p=3, seed=5)
+    ref = grm_solve_cpu(theta, W, X, y, reml)
+    got = _solve_torch(theta, torch.as_tensor(W), torch.as_tensor(X),
+                       torch.as_tensor(y), reml,
+                       torch.eye(W.shape[1], dtype=torch.float64))
+    for key in ("beta", "u", "sigma_e2", "pwrss", "logdet_G", "RX"):
+        np.testing.assert_allclose(np.asarray(got[key]), ref[key],
+                                   rtol=1e-9, atol=1e-10, err_msg=key)
+
+
+@pytest.mark.skipif(not _HAS_GPU, reason="no torch GPU (CUDA/MPS)")
+def test_gpu_fit_does_not_need_torch_cholesky_solve(monkeypatch):
+    """torch.cholesky_solve has no MPS kernel in some supported torch releases.
+    Make it unavailable, so that depending on it fails on every torch version
+    and not only on the ones that lack the kernel."""
+    import torch
+
+    def unavailable(*args, **kwargs):
+        raise NotImplementedError("cholesky_solve is not available on MPS")
+
+    monkeypatch.setattr(torch, "cholesky_solve", unavailable)
+    y, X, W = _gen(1000, 100, seed=4)
+    assert grm_lmm(y, X, W, backend="gpu").converged
+
+
 def test_auto_backend_falls_back_to_cpu_when_no_gpu(monkeypatch):
     """backend='auto' must succeed on CPU when no CUDA is present."""
     import pystatistics.core.compute.backend as bk
