@@ -18,8 +18,8 @@ from pystatistics.mice.backends._gpu_linreg import (
     batched_bayes_linreg_draw,
 )
 from pystatistics.mice.backends._gpu_logreg import gpu_logreg_impute
-from pystatistics.mice.backends._gpu_polyreg import gpu_polyreg_impute
 from pystatistics.mice.backends._gpu_polr import gpu_polr_impute
+from pystatistics.mice.backends._gpu_polyreg import gpu_polyreg_impute
 from pystatistics.mice.backends._naive import is_naive
 
 
@@ -84,15 +84,22 @@ def _match_donors_windowed(yhat_mis, yhat_obs, donors, gen):
     Sorts each chain's observed predictions once, then for every missing value
     searches a width-``2k`` window around its insertion point instead of forming
     the dense ``(m, n_mis, n_obs)`` distance tensor. Memory drops from
-    ``O(m·n_mis·n_obs)`` to ``O(m·n_mis·k)``; the window is provably exact (the
-    global k nearest lie in ``[pos-k, pos+k-1]`` of the sorted array). Returns
-    the chosen *original* observed-row index per (chain, missing row).
+    ``O(m·n_mis·n_obs)`` to ``O(m·n_mis·k)``; the window holds the ``k``
+    smallest *distances* exactly (``k`` nearest lie in ``[pos-k, pos+k-1]`` of
+    the sorted array). A run of tied donors can extend past it, so the window
+    only selects a distance — that of a uniformly chosen one of the ``k``
+    nearest — and the donor is drawn uniformly from all donors at that distance.
+    Ties are thus broken at random per missing value, whatever the row order.
+    Returns the chosen *original* observed-row index per (chain, missing row).
+
+    Non-finite predictions give arbitrary but in-range indices; the caller
+    masks those rows.
 
     Within the window the candidate values are a contiguous slice of the sorted
     array, so the distances to the query are unimodal (V-shaped) and the k
-    nearest are a *contiguous block*. We pick the block whose worse endpoint is
-    smallest — elementwise + a tiny argmin — instead of ``topk``, which is slow
-    on both MPS and CUDA. Shared by both devices.
+    nearest are a *contiguous block*. We find its start elementwise plus a tiny
+    argmax instead of with ``topk``, which is slow on both MPS and CUDA. Shared
+    by both devices.
     """
     import torch
 
@@ -113,17 +120,64 @@ def _match_donors_windowed(yhat_mis, yhat_obs, donors, gen):
     cand_vals = sorted_obs[b, win]                               # (m, n_mis, w)
     dist = (cand_vals - yhat_mis.unsqueeze(-1)).abs()           # V-shaped in w
 
-    # Contiguous k-block: minimise max(dist[s], dist[s+k-1]) over the starts s.
-    n_starts = w - k + 1
-    cost = torch.maximum(dist[..., :n_starts], dist[..., k - 1:k - 1 + n_starts])
-    s = torch.argmin(cost, dim=-1)                              # (m, n_mis)
+    # Slide the k-block right while the entry it drops is no closer than the one
+    # it gains; stop at the first start where that fails. (Comparing the blocks'
+    # farthest entries instead would confuse blocks tied on that entry, and could
+    # leave out closer donors.)
+    stop = torch.ones((m, n_mis, w - k + 1), dtype=torch.long, device=device)
+    stop[..., :-1] = (dist[..., : w - k] < dist[..., k:]).long()
+    s = stop.argmax(dim=-1)                                     # (m, n_mis), first
 
-    # One random donor per (chain, missing row) among its k candidates. Because
-    # the block is contiguous (cols s..s+k-1) the chosen sorted position is just
-    # start + s + pick — one fused index instead of a chain of gathers.
+    # Pick one of the k nearest per (chain, missing row); keep its distance.
     pick = torch.randint(0, k, (m, n_mis), generator=gen, device=device)
-    chosen_sorted = start + s + pick                            # (m, n_mis)
-    return torch.gather(order, 1, chosen_sorted)                 # original obs idx
+    chosen = start + s + pick                                   # (m, n_mis)
+    chosen_dist = (sorted_obs.gather(1, chosen) - yhat_mis).abs()
+
+    # Donors at that distance: the run of equal values around ``chosen``, plus
+    # possibly one run equally far away on the other side of the query. The
+    # strictly closer donors (all in the window) lie contiguously between them.
+    run, bounds = _tie_runs(sorted_obs)
+    run_c = run.gather(1, chosen)
+    lo, hi = bounds.gather(1, run_c), bounds.gather(1, run_c + 1)
+    n_closer = (dist < chosen_dist.unsqueeze(-1)).sum(dim=-1)
+    is_below = sorted_obs.gather(1, chosen) <= yhat_mis
+    other = torch.where(is_below, hi + n_closer, lo - n_closer - 1)
+    clamped = other.clamp(0, n_obs - 1)
+    two_sided = (other == clamped) & (
+        (sorted_obs.gather(1, clamped) - yhat_mis).abs() == chosen_dist
+    )
+    run_o = run.gather(1, clamped)
+    lo2, hi2 = bounds.gather(1, run_o), bounds.gather(1, run_o + 1)
+    n_own = hi - lo
+    n_tied = n_own + (hi2 - lo2) * two_sided
+
+    # Uniform draw over the tied donors, as an integer remainder: float32
+    # uniforms are too coarse for long runs. Bias is at most n_obs / 2**31.
+    u = torch.randint(0, 2**31 - 1, (m, n_mis), generator=gen, device=device)
+    offset = u % n_tied
+    final = torch.where(offset < n_own, lo + offset, lo2 + offset - n_own)
+    return torch.gather(order, 1, final)                        # original obs idx
+
+
+def _tie_runs(sorted_obs):
+    """Runs of equal values in each row of ``sorted_obs`` (m, n).
+
+    Returns ``(run, bounds)``: ``run`` (m, n) numbers the run each position is
+    in, and run ``r`` spans positions ``bounds[r]`` to ``bounds[r + 1] - 1``.
+    """
+    import torch
+
+    m, n = sorted_obs.shape
+    device = sorted_obs.device
+    is_start = torch.ones((m, n), dtype=torch.bool, device=device)
+    is_start[:, 1:] = sorted_obs[:, 1:] != sorted_obs[:, :-1]
+    run = torch.cumsum(is_start, dim=1, dtype=torch.int32).long() - 1
+    # Positions that start no run write to a throwaway final column; ``n`` fills
+    # the rest, so it also ends the last run.
+    bounds = torch.full((m, n + 2), n, dtype=torch.long, device=device)
+    idx = torch.arange(n, device=device).expand(m, n)
+    bounds.scatter_(1, torch.where(is_start, run, n + 1), idx)
+    return run, bounds
 
 
 def _insertion_rank(sorted_obs, yhat_mis):
@@ -141,9 +195,10 @@ def _insertion_rank(sorted_obs, yhat_mis):
     convention" the two paths share holds only for near-unique values: on
     heavily tied columns (real survey data) the bridge behaves like
     ``side='right'`` while native ``searchsorted`` defaults to ``side='left'``,
-    so the donor-window *seed* shifts by whole tie-block widths. The window
-    still contains valid k-nearest donors either way (ties are interchangeable
-    by distance), but the different — equally valid — donor draws change the
+    so the donor-window *seed* shifts by whole tie-block widths. The k smallest
+    distances, and so the distribution of the donor drawn, are the same either
+    way, but the individual draws can differ. At the time, when the window also
+    limited which tied donors could be drawn, the difference changed the
     chained-equations trajectory, and on the float32-only MPS path that
     trajectory pushed real-survey mixed-type fits (CSES and GSS at n=10k,
     m=20, maxit=10) into non-finite refusals that the bridge's trajectory

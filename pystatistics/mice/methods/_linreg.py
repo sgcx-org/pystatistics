@@ -44,11 +44,11 @@ class LinRegDraw:
 
     def predict_hat(self, X: np.ndarray) -> np.ndarray:
         """Fitted values using the point estimate ``beta_hat``."""
-        return _add_intercept(X) @ self.beta_hat
+        return _predict(X, self.beta_hat)
 
     def predict_draw(self, X: np.ndarray) -> np.ndarray:
         """Fitted values using the posterior draw ``beta_draw``."""
-        return _add_intercept(X) @ self.beta_draw
+        return _predict(X, self.beta_draw)
 
 
 def bayes_linreg_draw(
@@ -107,6 +107,20 @@ def bayes_linreg_draw(
     beta_draw = beta_hat + sigma_draw * (L @ z)
 
     return LinRegDraw(beta_hat=beta_hat, beta_draw=beta_draw, sigma_draw=sigma_draw)
+
+
+def _predict(X: np.ndarray, beta: np.ndarray) -> np.ndarray:
+    """``beta[0] + X @ beta[1:]``, bit-identical for identical rows of ``X``.
+
+    A BLAS matrix-vector product may round a row differently depending on its
+    position (observed on Fortran-ordered input), which would hide exact ties
+    from the PMM donor matcher. ``einsum`` over C-ordered rows runs the same
+    inner product loop on every row.
+    """
+    X = np.asarray(X, dtype=np.float64)
+    if X.ndim == 1:
+        X = X.reshape(-1, 1)
+    return beta[0] + np.einsum("ij,j->i", np.ascontiguousarray(X), beta[1:])
 
 
 def _add_intercept(X: np.ndarray) -> np.ndarray:
