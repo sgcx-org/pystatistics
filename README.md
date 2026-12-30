@@ -398,6 +398,19 @@ pip install pystatistics[dev]
 
 ## What's New
 
+### 8.2.3 — fair donor draws in MICE `pmm`
+
+- **Predictive mean matching treats tied donors fairly.** With few or
+  categorical predictors, `pmm` could reuse the same few donors, chosen by row
+  order, which made pooled intervals too wide. Donors at the same distance are
+  now drawn at random on CPU and GPU.
+- **Same-seed `pmm` results change** on data with tied predictions, and on the
+  GPU for all data. `pmm` is also somewhat slower, most noticeably on Apple
+  GPUs with small data.
+- **`grm_lmm(backend='gpu')` no longer crashes on Apple GPUs** with older
+  PyTorch releases such as 2.11.
+  See the [changelog](CHANGELOG.md).
+
 ### 8.2.2 — more reliable GPU MICE on Apple Silicon
 
 - **Fixes intermittent GPU MICE failures on Apple GPUs** for large data with

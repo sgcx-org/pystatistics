@@ -1,5 +1,42 @@
 # Changelog
 
+## 8.2.3
+
+### Fixed
+
+- **MICE `pmm` draws fairly from tied donors (CPU and GPU).** When many
+  observed rows shared the same predicted value, as happens with few or
+  categorical predictors or rounded data, only a few of those rows could ever
+  be used as donors, and which ones depended on their position in the data.
+  Reordering the rows could change the imputations substantially, and pooled
+  confidence intervals were too wide. Ties are now broken at random,
+  separately for each missing value, as in R `mice` 3.20.0 and later. In a
+  simulation with one binary predictor (n = 200, 50% missing, m = 20) the
+  average width of the 95% interval for the mean fell from 0.569 to 0.371 and
+  the root-mean-square error from 0.149 to 0.109, with essentially unchanged
+  coverage (0.91 before, 0.92 after).
+- **GPU `pmm` no longer skips closer donors when distances are tied.** If the
+  farthest of the nearest donors was tied with others, the GPU search could
+  use a farther donor in place of a closer one.
+- **CPU `pmm` raises `NumericalError` when predictions are not finite**
+  instead of copying an arbitrary donor.
+- **`grm_lmm(backend='gpu')` works on Apple GPUs with older PyTorch.** With
+  PyTorch releases that lack an operation it used on Apple GPUs (seen with
+  2.11.0), it stopped with a `NotImplementedError`. It now runs on the GPU
+  there, and its estimates agree with `backend='cpu'` as before.
+
+### Changed
+
+- **`pmm` imputations with the same seed differ from 8.2.2** on data with tied
+  predictions, and on the GPU for all data. On the CPU, data without ties keeps
+  its draws up to floating-point rounding. Pin 8.2.2 to reproduce earlier
+  results exactly.
+- **`pmm` is somewhat slower.** On 20 predictors with 20% missing (m = 20,
+  10 iterations), the CPU backend takes about 2–9% longer. On an RTX 5070 Ti,
+  `backend='gpu'` takes 0.25 s against 0.20 s at n = 5,000 and 0.83 s against
+  0.77 s at n = 50,000, and `backend='gpu_fp64'` takes 2–9% longer. On an Apple
+  GPU, n = 5,000 takes about 1.9 s against 1.2 s.
+
 ## 8.2.2
 
 ### Fixed
