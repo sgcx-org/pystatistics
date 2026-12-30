@@ -4,7 +4,8 @@
 Semi-parametric imputation: fit a Bayesian linear regression, compute fitted
 values for both observed and missing rows, then impute each missing value by
 copying a *real observed value* whose fitted value is among the ``k`` closest to
-the missing row's fitted value (one donor chosen at random).
+the missing row's fitted value (one donor chosen at random, with ties in
+distance broken at random separately for each missing value).
 
 Because every imputed value is an actually-observed value, PMM respects the
 empirical distribution (bounds, skew, discreteness) of the column — which is why
@@ -20,6 +21,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from pystatistics.core.exceptions import NumericalError
 from pystatistics.mice.methods._linreg import bayes_linreg_draw
 from pystatistics.mice.methods.registry import register
 
@@ -61,19 +63,31 @@ def _match_donors(
     rng: np.random.Generator,
 ) -> np.ndarray:
     """For each missing fitted value, pick one of its ``k`` nearest observed
-    fitted values at random; return the chosen observed-row indices.
+    fitted values at random, ties broken at random; return observed-row indices.
 
     Scales like R's ``mice`` matcher: sort the observed fitted values once, then
     for each missing value search a small window around its insertion point
     instead of forming the full ``(n_mis, n_obs)`` distance matrix. Cost is
-    ``O(n_obs log n_obs + n_mis·k)`` time and ``O(n_mis·k)`` memory — the dense
-    version was ``O(n_mis·n_obs)`` in both, which blows up on large data.
+    ``O((n_obs + n_mis) log n_obs + n_mis·k)`` time and ``O(n_mis·k)`` memory.
 
-    The window is provably exact. In a sorted array the ``k`` nearest neighbours
-    of a query lie in the contiguous block ``[pos-k, pos+k-1]`` around the
-    insertion point ``pos``; a width-``2k`` window covers that block (shifted to
-    stay in range near the ends), so the windowed k-NN equals the global k-NN.
+    In a sorted array, ``k`` nearest neighbours of a query always lie in the
+    block ``[pos-k, pos+k-1]`` around the insertion point ``pos``, so a
+    width-``2k`` window yields the ``k`` smallest *distances* exactly. It need
+    not contain every *donor* at those distances: a run of tied donors can
+    extend past it. So the window only selects a distance (that of a uniformly
+    chosen one of the ``k`` nearest), and the donor is then drawn uniformly from
+    all donors at that distance. That is the same distribution as breaking ties
+    at random, independently for each missing value, and does not depend on the
+    order of the observed rows.
+
+    Raises ``NumericalError`` if any fitted value is non-finite: distances, and
+    hence nearest donors, are then undefined.
     """
+    if not (np.isfinite(yhat_obs).all() and np.isfinite(yhat_mis).all()):
+        raise NumericalError(
+            "pmm: non-finite predicted values; cannot match donors. "
+            "Check the predictors for non-finite or extremely large values."
+        )
     n_obs = yhat_obs.shape[0]
     n_mis = yhat_mis.shape[0]
     k = min(donors, n_obs)
@@ -85,11 +99,12 @@ def _match_donors(
     # Insertion point of each missing prediction into the sorted donors.
     pos = np.searchsorted(sorted_obs, yhat_mis)
 
-    # Window of distinct candidate donors guaranteed to contain the k nearest.
+    # Window guaranteed to contain the k smallest distances.
     w = min(2 * k, n_obs)
     start = np.clip(pos - k, 0, n_obs - w)                  # (n_mis,)
     win = start[:, None] + np.arange(w)[None, :]            # (n_mis, w) sorted-idx
-    dist = np.abs(sorted_obs[win] - yhat_mis[:, None])      # (n_mis, w)
+    cand = sorted_obs[win]                                  # (n_mis, w)
+    dist = np.abs(cand - yhat_mis[:, None])                 # (n_mis, w)
 
     # k smallest distances within the window (unordered within the k).
     if k < w:
@@ -98,10 +113,35 @@ def _match_donors(
         knn = np.broadcast_to(np.arange(w), (n_mis, w))
 
     rows = np.arange(n_mis)
-    pick = rng.integers(0, k, size=n_mis)                   # one donor per row
-    chosen_win_col = knn[rows, pick]                        # (n_mis,)
-    chosen_sorted = win[rows, chosen_win_col]               # idx into sorted_obs
-    return order[chosen_sorted]                             # back to original rows
+    pick = rng.integers(0, k, size=n_mis)                   # one neighbour per row
+    col = knn[rows, pick]
+    chosen = win[rows, col]                                 # idx into sorted_obs
+    chosen_dist = dist[rows, col]                           # (n_mis,)
+
+    # Donors at the chosen distance: the run of equal values around ``chosen``,
+    # plus possibly one run equally far away on the other side of the query. The
+    # strictly closer donors (all in the window) lie contiguously between them.
+    bounds = np.flatnonzero(np.r_[True, sorted_obs[1:] != sorted_obs[:-1], True])
+    run = np.repeat(np.arange(bounds.size - 1), np.diff(bounds))
+    lo, hi = bounds[run[chosen]], bounds[run[chosen] + 1]
+    n_closer = np.count_nonzero(dist < chosen_dist[:, None], axis=1)
+    is_below = sorted_obs[chosen] <= yhat_mis
+    other = np.where(is_below, hi + n_closer, lo - n_closer - 1)
+    in_range = (other >= 0) & (other < n_obs)
+    other = np.where(in_range, other, 0)
+    two_sided = in_range & (np.abs(sorted_obs[other] - yhat_mis) == chosen_dist)
+    lo2 = bounds[run[other]]
+    n_own = hi - lo
+    n_tied = n_own + np.where(two_sided, bounds[run[other] + 1] - lo2, 0)
+
+    # Uniform draw over the tied donors. Rows with a single candidate need no
+    # draw, so data without ties consumes no extra randomness.
+    offset = np.zeros(n_mis, dtype=np.intp)
+    multi = n_tied > 1
+    if multi.any():
+        offset[multi] = rng.integers(0, n_tied[multi])
+    final = np.where(offset < n_own, lo + offset, lo2 + offset - n_own)
+    return order[final]                                     # back to original rows
 
 
 register(PMMMethod())
