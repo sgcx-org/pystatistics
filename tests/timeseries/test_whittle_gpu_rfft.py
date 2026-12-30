@@ -40,6 +40,8 @@ def _series(K=8, n=1500, seed=0):
 class TestWhittleGPURfft:
 
     def test_construction_emits_no_warnings(self):
+        import torch
+
         from pystatistics.timeseries.backends.whittle_batch_gpu import (
             BatchedWhittleGPU,
         )
@@ -47,6 +49,12 @@ class TestWhittleGPURfft:
             WhittleGPULikelihood,
         )
         Y = _series()
+        # The first torch.compile() in a process imports torch's compiler
+        # stack, which on some torch releases emits DeprecationWarnings
+        # about torch's own internals. Trigger that import here, without
+        # any FFT, so the block below records only what construction itself
+        # emits, whichever tests ran before this one.
+        torch.compile(lambda x: x)
         with warnings.catch_warnings(record=True) as rec:
             warnings.simplefilter("always")
             BatchedWhittleGPU(Y, 1, 1, device=_gpu_device())
