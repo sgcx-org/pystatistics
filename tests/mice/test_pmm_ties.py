@@ -134,6 +134,14 @@ class TestMatchesExactProbabilities:
             _freq(match, 3.0, np.full(12, 1.5)), prob, atol=_tol(prob)
         )
 
+    def test_tie_just_outside_window(self, match):
+        # The farthest of the k nearest sits at the window's edge, and the donor
+        # tied with it is just past the edge.
+        obs = np.array([0, 0, 1, 2, 3, 4, 20, 21, 22, 23, 24, 25], dtype=float)
+        prob = _exact_prob(4.25, obs, 5)
+        assert prob[0] == prob[1] == 0.1
+        np.testing.assert_allclose(_freq(match, 4.25, obs), prob, atol=_tol(prob))
+
     def test_mixed_queries_in_one_call(self, match):
         # Rows with different tie structure must not interfere.
         queries = [0.0, 0.5, 2.25, 9.0]
@@ -210,3 +218,58 @@ class TestImputeIgnoresRowOrder:
             assert set(np.unique(out)) == set(np.arange(20.0))
             # sd of the donors is 5.77
             assert abs(out.mean() - 9.5) < 5 * 5.77 / np.sqrt(n_mis)
+
+
+@pytest.mark.parametrize("device", [p for p in BACKENDS if p != "numpy"])
+class TestTorchTieSpans:
+    """The device-specific span lookup against the scan-based reference."""
+
+    @pytest.mark.parametrize("dtype", ["float32", "float64"])
+    @pytest.mark.parametrize("step", [None, 1.0, 0.01])
+    def test_same_spans_as_scan(self, device, dtype, step):
+        import torch
+
+        from pystatistics.mice.backends._gpu_methods import (
+            _tie_runs,
+            _tie_span_lookup,
+        )
+
+        dev = device.split("-")[1]
+        if dev == "mps" and dtype == "float64":
+            pytest.skip("MPS has no float64")
+        obs = np.random.default_rng(0).normal(size=(3, 2000))
+        if step is not None:
+            obs = np.round(obs / step) * step                    # includes -0.0
+        sorted_obs = torch.sort(
+            torch.tensor(obs, dtype=getattr(torch, dtype), device=dev), dim=1
+        ).values
+        idx = torch.arange(2000, device=dev).expand(3, -1)
+        lo, hi = _tie_span_lookup(sorted_obs)(idx, sorted_obs)
+        run, bounds = _tie_runs(sorted_obs)
+        assert torch.equal(lo, bounds.gather(1, run))
+        assert torch.equal(hi, bounds.gather(1, run + 1))
+
+    def test_non_finite_predictions_stay_in_range(self, device):
+        # An out-of-range index would abort the process on CUDA. The caller
+        # masks these rows; other chains must be unaffected.
+        import torch
+
+        from pystatistics.mice.backends._gpu_methods import _match_donors_windowed
+
+        dev = device.split("-")[1]
+        rng = np.random.default_rng(0)
+        obs, mis = rng.normal(size=(4, 500)), rng.normal(size=(4, 100))
+        bad_obs, bad_mis = obs.copy(), mis.copy()
+        bad_obs[0] = np.nan
+        bad_obs[1, 7] = np.nan
+        bad_mis[2, 3:6] = np.nan, np.inf, -np.inf
+
+        def run(mis, obs):
+            gen = torch.Generator(device=dev).manual_seed(0)
+            t = lambda a: torch.tensor(a, dtype=torch.float32, device=dev)  # noqa: E731
+            return _match_donors_windowed(t(mis), t(obs), 5, gen).cpu().numpy()
+
+        got, clean = run(bad_mis, bad_obs), run(mis, obs)
+        assert ((got >= 0) & (got < 500)).all()
+        unaffected = np.isfinite(bad_mis[2:])
+        np.testing.assert_array_equal(got[2:][unaffected], clean[2:][unaffected])

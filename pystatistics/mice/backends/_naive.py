@@ -3,8 +3,7 @@ Ablation switches that turn off the GPU MICE backend's Apple-silicon workarounds
 
 The GPU backend carries three reformulations that exist because of how Apple's
 Metal (MPS) backend performs; each leaves the imputations unchanged within
-FP32 tolerance (the donor search excepted, see below) and makes the sweep
-faster on MPS. To measure what each buys, the environment variable
+FP32 tolerance and makes the sweep faster on MPS. To measure what each buys, the environment variable
 ``PYSTATISTICS_MICE_NAIVE`` switches them off, as a comma-separated list of:
 
 ``tri_solve``
@@ -14,9 +13,9 @@ faster on MPS. To measure what each buys, the environment variable
 ``searchsorted``
     Find each missing value's rank among the observed predictions with native
     ``torch.searchsorted`` on every device, instead of the sort-based merge
-    rank on MPS. On heavily tied data the two seed the donor windows
-    differently, so this one changes the imputations (to another valid draw),
-    not only the run time.
+    rank on MPS. The ranks are the same (except that before torch 2.13 the
+    sort can rank ``-0.0`` below ``0.0``). No effect from torch 2.13, where
+    the native kernel is fast and is already the default.
 ``sync``
     Check the batched Cholesky factorizations of the ``norm`` / ``pmm`` draw
     and the ``polyreg`` fit on the host, one GPU-to-CPU synchronization per

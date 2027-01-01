@@ -118,10 +118,19 @@ def _match_donors(
     chosen = win[rows, col]                                 # idx into sorted_obs
     chosen_dist = dist[rows, col]                           # (n_mis,)
 
+    # Common case, no ties to break. If no observed prediction repeats, the only
+    # possible tie is with one donor equally far on the other side of the query,
+    # and the window holds it. (A repeated value could extend past the window.)
+    changes = sorted_obs[1:] != sorted_obs[:-1]
+    if changes.all():
+        n_at_dist = np.count_nonzero(dist == chosen_dist[:, None], axis=1)
+        if (n_at_dist == 1).all():
+            return order[chosen]
+
     # Donors at the chosen distance: the run of equal values around ``chosen``,
     # plus possibly one run equally far away on the other side of the query. The
     # strictly closer donors (all in the window) lie contiguously between them.
-    bounds = np.flatnonzero(np.r_[True, sorted_obs[1:] != sorted_obs[:-1], True])
+    bounds = np.flatnonzero(np.r_[True, changes, True])
     run = np.repeat(np.arange(bounds.size - 1), np.diff(bounds))
     lo, hi = bounds[run[chosen]], bounds[run[chosen] + 1]
     n_closer = np.count_nonzero(dist < chosen_dist[:, None], axis=1)
