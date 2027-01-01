@@ -140,6 +140,18 @@ class TestSearchsortedSwitch:
         got = _gpu_methods._insertion_rank(sorted_obs, yhat_mis).cpu()
         assert torch.equal(got, expected)
 
+    def test_same_ranks_on_tied_data(self, monkeypatch):
+        from pystatistics.mice.backends import _gpu_methods
+
+        # ``+ 0.0`` turns -0.0 into 0.0, which older MPS sorts keep apart.
+        sorted_obs = torch.sort(torch.randn(4, 100).round() + 0.0).values.to("mps")
+        yhat_mis = (torch.randn(4, 30).round() + 0.0).to("mps")
+        monkeypatch.delenv(ENV_VAR, raising=False)
+        default = _gpu_methods._insertion_rank(sorted_obs, yhat_mis)
+        monkeypatch.setenv(ENV_VAR, "searchsorted")
+        naive = _gpu_methods._insertion_rank(sorted_obs, yhat_mis)
+        assert torch.equal(default, naive)
+
 
 @needs_mps
 class TestEndToEnd:

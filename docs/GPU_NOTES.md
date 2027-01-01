@@ -238,7 +238,8 @@ in-sweep runs). Two distinct causes, both defensible:
    `solve_triangular` ~250x slower than CUDA, `searchsorted` ~1136x (n=20k),
    `cholesky_solve` / `eigh` unimplemented. These ARE recoverable by
    rebuilding from MPS-fast primitives (matmul / cholesky / sort): MICE
-   replaced `searchsorted`→merge-rank and `solve_triangular`→matmul-series
+   replaced `searchsorted`→merge-rank (only before torch 2.13; the native
+   kernel is fast from there on and gives the same ranks with `right=True`) and `solve_triangular`→matmul-series
    inverse, closing most of the *mid/large-n* gap to ~the raw FP32 silicon
    ratio (~3-4x).
 2. **Per-op dispatch overhead is the small-n floor** — but the "~0.5-1 ms/op,
